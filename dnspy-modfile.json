@@ -529,6 +529,7 @@
         "resource_files/briefing_clean_water.png",
         "resource_files/briefing_clean_water_grey.png",
         "resource_files/briefing_wind_restored.png",
-        "resource_files/briefing_wind_restored_grey.png"
+        "resource_files/briefing_wind_restored_grey.png",
+        "resource_files/box.assetbundle"
     ]
 }

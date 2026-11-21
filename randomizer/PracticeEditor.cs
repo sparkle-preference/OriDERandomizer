@@ -1281,6 +1281,10 @@ public static class PracticeEditor {
 
         private static Mesh mesh;
 
+        private static Renderer renderer;
+
+        private static MaterialPropertyBlock properties = new();
+
         private static Rect rect;
 
         private static Color fill;
@@ -1289,10 +1293,13 @@ public static class PracticeEditor {
 
         private static float depth;
 
-        // each vertex's full color, and the strength last applied to them
-        private static readonly List<Color> paints = new List<Color>();
+        private static readonly Color color;
 
-        private static float applied = -1f;
+        private static float opacity = -1f;
+
+        private static readonly int InnerColor = Shader.PropertyToID("_InnerColor");
+
+        private static readonly int OuterColor = Shader.PropertyToID("_OuterColor");
 
         // over the new-box draft's depth
         private const float Depth = -99f;
@@ -1307,65 +1314,67 @@ public static class PracticeEditor {
                 shown = new GameObject("practiceEditorHighlight") { layer = RandomizerLayers.Solids };
                 mesh = new Mesh();
                 shown.AddComponent<MeshFilter>().sharedMesh = mesh;
-                shown.AddComponent<MeshRenderer>().sharedMaterial = RandomizerBoxPrefab.GetMaterial(true, Depth);
+                renderer = shown.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = RandomizerBoxPrefab.GetMaterial(true, Depth);
                 UberShaderRenderQueue.SetRenderQueueExplicit(shown, Depth);
                 edges = -1;
             }
 
             shown.SetActive(true);
-            if (!(area == rect && tint == fill && sides == edges && z == depth)) {
-                Build(area, tint, sides, z);
+
+            if (strength != opacity || tint != fill) {
+                opacity = strength;
+                fill = tint;
+
+                var factor = new Color(1f, 1f, 1f, opacity);
+                properties.SetColor(InnerColor, fill * factor);
+                properties.SetColor(OuterColor, Color.white * factor);
+                renderer.SetPropertyBlock(properties);
             }
 
-            if (strength != applied) {
-                applied = strength;
-                var colors = new Color[paints.Count];
-                for (var i = 0; i < colors.Length; i++) {
-                    colors[i] = new Color(paints[i].r, paints[i].g, paints[i].b, paints[i].a * strength);
-                }
-
-                mesh.colors = colors;
+            if (!(area == rect && sides == edges && z == depth)) {
+                Build(area, sides, z);
             }
         }
 
-        private static void Build(Rect area, Color tint, int sides, float z) {
+        private static void Build(Rect area, int sides, float z) {
             rect = area;
-            fill = tint;
             edges = sides;
             depth = z;
             shown.transform.position = area.center;
             var verts = new List<Vector3>();
-            paints.Clear();
+            var edgeValues = new List<Vector4>();
             var tris = new List<int>();
             float x = area.width * 0.5f, y = area.height * 0.5f;
             // strips are the box's own edge width, inside it, or just outside a box too thin to hold two
             var w = RandomizerBoxPrefab.EdgeWidth;
             float left = x > w ? -x : -x - w, right = x > w ? x - w : x, bottom = y > w ? -y : -y - w, top = y > w ? y - w : y;
-            if (tint.a > 0f) {
-                Quad(verts, paints, tris, -x, -y, x, y, z, tint);
+            if (fill.a > 0f) {
+                Quad(verts, edgeValues, tris, -x, -y, x, y, z, false);
             }
 
             if ((sides & Left) != 0) {
-                Quad(verts, paints, tris, left, -y, left + w, y, z, Color.white);
+                Quad(verts, edgeValues, tris, left, -y, left + w, y, z, true);
             }
 
             if ((sides & Right) != 0) {
-                Quad(verts, paints, tris, right, -y, right + w, y, z, Color.white);
+                Quad(verts, edgeValues, tris, right, -y, right + w, y, z, true);
             }
 
             if ((sides & Bottom) != 0) {
-                Quad(verts, paints, tris, -x, bottom, x, bottom + w, z, Color.white);
+                Quad(verts, edgeValues, tris, -x, bottom, x, bottom + w, z, true);
             }
 
             if ((sides & Top) != 0) {
-                Quad(verts, paints, tris, -x, top, x, top + w, z, Color.white);
+                Quad(verts, edgeValues, tris, -x, top, x, top + w, z, true);
             }
 
             mesh.Clear();
             mesh.SetVertices(verts);
             mesh.triangles = tris.ToArray();
+            mesh.tangents = edgeValues.ToArray();
             mesh.RecalculateBounds();
-            applied = -1f;
+            opacity = -1f;
         }
 
         public static void Hide() {
@@ -1374,14 +1383,15 @@ public static class PracticeEditor {
             }
         }
 
-        private static void Quad(List<Vector3> verts, List<Color> colors, List<int> tris, float x0, float y0, float x1, float y1, float z, Color color) {
+        private static void Quad(List<Vector3> verts, List<Vector4> edgeValues, List<int> tris, float x0, float y0, float x1, float y1, float z, bool edge) {
             var at = verts.Count;
             verts.Add(new Vector3(x0, y0, z));
             verts.Add(new Vector3(x0, y1, z));
             verts.Add(new Vector3(x1, y1, z));
             verts.Add(new Vector3(x1, y0, z));
+
             for (var i = 0; i < 4; i++) {
-                colors.Add(color);
+                edgeValues.Add(new Vector4(1f, 1f, 1f, edge ? 1f : 0f));
             }
 
             tris.AddRange(new[] { at, at + 2, at + 1, at, at + 3, at + 2 });

@@ -1,9 +1,7 @@
-﻿#nullable enable
+#nullable enable
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using Clipper2Lib;
 using Game;
 using UnityEngine;
 using static RandomizerBox;
@@ -53,7 +51,7 @@ public class RandomizerBoxPrefab : MonoBehaviour {
         Mesh? colliderMesh = null;
         var points = RandomizerBoxGeometry.Loops(box);
         if (points != null) {
-            CreateMeshes(box.ShapeType, points, rect.center, box.ParallaxDepth, fillColor, edgeColor, out rendererMesh, out colliderMesh, out var simplifiedShape);
+            CreateMeshes(box.ShapeType, points, rect.center, box.ParallaxDepth, out rendererMesh, out colliderMesh, out var simplifiedShape);
             if (simplifiedShape != null) {
                 box.SimplifiedShape = simplifiedShape;
             }
@@ -67,9 +65,14 @@ public class RandomizerBoxPrefab : MonoBehaviour {
                 Destroy(rendererMesh);
             }
         } else {
-            meshFilter.sharedMesh = rendererMesh ?? CreateRectangleMesh(fillColor, edgeColor, box.ParallaxDepth);
+            meshFilter.sharedMesh = rendererMesh ?? CreateRectangleMesh(box.ParallaxDepth);
             renderer.sharedMaterial = GetMaterial(box.Unlit, box.RenderDepth);
             UberShaderRenderQueue.SetRenderQueueExplicit(gameObject, box.RenderDepth);
+
+            var propertyBlock = new MaterialPropertyBlock();
+            propertyBlock.SetColor(OuterColor, edgeColor);
+            propertyBlock.SetColor(InnerColor, fillColor);
+            renderer.SetPropertyBlock(propertyBlock);
         }
 
         if (colliderMesh == null) {
@@ -125,7 +128,7 @@ public class RandomizerBoxPrefab : MonoBehaviour {
         }
     }
 
-    private void CreateMeshes(BoxShapeType shapeType, List<List<Vector2>> points, Vector2 offset, float z, Color fillColor, Color edgeColor,
+    private void CreateMeshes(BoxShapeType shapeType, List<List<Vector2>> points, Vector2 offset, float z,
         out Mesh? visualMesh, out Mesh? colliderMesh, out List<object>? simplifiedShape) {
 
         if (points.Count == 0) {
@@ -144,27 +147,27 @@ public class RandomizerBoxPrefab : MonoBehaviour {
 
         Box.Pivot = RandomizerBoxGeometry.Centroid(shape.Outline);
 
-        visualMesh = CreateVisualMesh(shape, z, fillColor, edgeColor);
-        colliderMesh = CreateColliderMesh(shape.Outline);
-        simplifiedShape = RandomizerBoxGeometry.ToRawShape(shapeType, shape.Outline, offset);
+        visualMesh = CreateVisualMesh(shape, z);
+        colliderMesh = CreateColliderMesh(shape);
+        simplifiedShape = RandomizerBoxGeometry.ToRawShape(shapeType, shape, offset);
     }
 
-    private Mesh CreateVisualMesh(RandomizerBoxGeometry.Shape shape, float z, Color fillColor, Color edgeColor) {
-        RandomizerBoxGeometry.VisualVertices(shape, z, fillColor, edgeColor, out var vertices, out var triangles, out var colors);
+    private Mesh CreateVisualMesh(RandomizerBoxGeometry.Shape shape, float z) {
+        RandomizerBoxGeometry.VisualVertices(shape, z, out var vertices, out var triangles, out var tangents);
 
         var mesh = new Mesh {
             name = "Box Mesh",
             vertices = vertices,
             triangles = triangles,
-            colors = colors,
+            tangents = tangents,
         };
         mesh.RecalculateBounds();
         mesh.Optimize();
         return mesh;
     }
 
-    private Mesh CreateColliderMesh(Paths64 paths) {
-        RandomizerBoxGeometry.ColliderVertices(paths, out var vertices, out var tris);
+    private Mesh CreateColliderMesh(RandomizerBoxGeometry.Shape shape) {
+        RandomizerBoxGeometry.ColliderVertices(shape, out var vertices, out var tris);
 
         var mesh = new Mesh {
             name = "Box Collider Mesh",
@@ -196,58 +199,60 @@ public class RandomizerBoxPrefab : MonoBehaviour {
         OnTriggerStay(other.collider);
     }
 
-    private Mesh CreateRectangleMesh(Color color, Color edgeColor, float zPos) {
+    private Mesh CreateRectangleMesh(float zPos) {
         var size = Box.Rect.size;
-        float hx = size.x * 0.5f, hy = size.y * 0.5f;
-        // every hard boundary fades across a pixel centered on it, so a tilted camera's slanted edges don't stair-step
-        var h = Mathf.Min(FeatherWidth * 0.5f, Mathf.Min(hx, hy));
-        var clearFill = new Color(color.r, color.g, color.b, 0f);
-        var clearEdge = new Color(edgeColor.r, edgeColor.g, edgeColor.b, 0f);
-        var verts = new List<Vector3>();
-        var colors = new List<Color>();
-        var tris = new List<int>();
+        var xMin = -size.x * 0.5f;
+        var xMax = size.x * 0.5f;
+        var yMin = -size.y * 0.5f;
+        var yMax = size.y * 0.5f;
 
-        void Corners(float inset, Color c) {
-            verts.Add(new Vector3(-hx + inset, -hy + inset, zPos));
-            verts.Add(new Vector3(-hx + inset, hy - inset, zPos));
-            verts.Add(new Vector3(hx - inset, hy - inset, zPos));
-            verts.Add(new Vector3(hx - inset, -hy + inset, zPos));
-            colors.AddRange(new[] { c, c, c, c });
-        }
+        Vector3[] vertices = [
+            new(xMin, yMin, zPos),
+            new(xMin, yMax, zPos),
+            new(xMax, yMax, zPos),
+            new(xMax, yMin, zPos),
+            new(xMin + EdgeWidth, yMin + EdgeWidth, zPos),
+            new(xMin + EdgeWidth, yMax - EdgeWidth, zPos),
+            new(xMax - EdgeWidth, yMax - EdgeWidth, zPos),
+            new(xMax - EdgeWidth, yMin + EdgeWidth, zPos),
+        ];
 
-        void Solid(float inset, Color c) {
-            var at = verts.Count;
-            Corners(inset, c);
-            tris.AddRange(new[] { at, at + 2, at + 1, at, at + 3, at + 2 });
-        }
-
-        void Ring(float outer, Color outerColor, float inner, Color innerColor) {
-            var at = verts.Count;
-            Corners(outer, outerColor);
-            Corners(inner, innerColor);
-            for (var k = 0; k < 4; k++) {
-                int o = at + k, next = at + (k + 1) % 4;
-                tris.AddRange(new[] { o, o + 4, next, o + 4, next + 4, next });
-            }
-        }
-
-        if (hx <= EdgeWidth || hy <= EdgeWidth) {
-            Solid(h, edgeColor);
-            Ring(-h, clearEdge, h, edgeColor);
+        int[] triangles;
+        if (size.x <= 2f * EdgeWidth || size.y <= 2f * EdgeWidth) {
+            triangles = [0, 1, 2, 0, 2, 3];
         } else {
-            Solid(h, color);
-            Ring(-h, clearFill, h, color);
-            Ring(-h, clearEdge, h, edgeColor);
-            var seam = Mathf.Min(h, Mathf.Min(hx, hy) - EdgeWidth);
-            Ring(h, edgeColor, EdgeWidth - seam, edgeColor);
-            Ring(EdgeWidth - seam, edgeColor, EdgeWidth + seam, clearEdge);
+            triangles = [
+                0, 1, 5,
+                0, 5, 4,
+                1, 2, 6,
+                1, 6, 5,
+                2, 3, 7,
+                2, 7, 6,
+                3, 0, 4,
+                3, 4, 7,
+                4, 5, 6,
+                4, 6, 7,
+            ];
         }
 
-        var mesh = new Mesh();
-        mesh.SetVertices(verts);
-        mesh.SetColors(colors);
-        mesh.triangles = tris.ToArray();
+        Vector4[] edgeValues = [
+            new(0f, 1f, 1f, 1f),
+            new(0f, 0f, 1f, 1f),
+            new(1f, 0f, 1f, 1f),
+            new(0f, 0f, 1f, 1f),
+            new(1f, 1f, 1f, 0f),
+            new(1f, 1f, 1f, 0f),
+            new(1f, 1f, 1f, 0f),
+            new(1f, 1f, 1f, 0f),
+        ];
+
+        var mesh = new Mesh {
+            vertices = vertices,
+            triangles = triangles,
+            tangents = edgeValues,
+        };
         mesh.RecalculateBounds();
+        mesh.Optimize();
         return mesh;
     }
 
@@ -272,33 +277,8 @@ public class RandomizerBoxPrefab : MonoBehaviour {
             return material;
         }
 
-        material = unlit ? CreateUnlitMaterial() : Instantiate(LitMaterial);
+        material = Instantiate(unlit ? UnlitMaterial : LitMaterial);
         MaterialCache[(unlit, renderDepth)] = material;
-        return material;
-    }
-
-    // the game reads each frame's alpha back a frame late, so a box that wrote alpha would trail a ghost;
-    // built fresh each time, since a copy drops the properties UI/Default doesn't declare
-    private static Material CreateUnlitMaterial() {
-        var material = new Material(Shader.Find("UI/Default")) {
-            name = "Randomizer Box Material (Unlit)",
-        };
-        material.SetFloat("_ColorMask", (float)(UnityEngine.Rendering.ColorWriteMask.Red | UnityEngine.Rendering.ColorWriteMask.Green | UnityEngine.Rendering.ColorWriteMask.Blue));
-        material.SetVector("_ClipRect", new Vector4(-1e7f, -1e7f, 1e7f, 1e7f));
-        material.SetFloat("unity_GUIZTestMode", (float)UnityEngine.Rendering.CompareFunction.Always);
-        return material;
-
-    }
-
-    private static Material CreateLitMaterial() {
-        var material = new Material(Shader.Find("Hidden/Internal-Colored")) {
-            name = "Randomizer Box Material",
-        };
-        material.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-        material.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-        material.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
-        material.SetInt("_ZWrite", 0);
-        material.SetInt("_ZTest", (int)UnityEngine.Rendering.CompareFunction.Always);
         return material;
     }
 
@@ -306,8 +286,9 @@ public class RandomizerBoxPrefab : MonoBehaviour {
 
     public const float ColliderDepth = 100f;
 
-    // a pixel of world at the usual zoom, which shows about 36 units of height
-    private static float FeatherWidth => 36f / Math.Max(Screen.height, 1);
+    private static readonly int OuterColor = Shader.PropertyToID("_OuterColor");
+
+    private static readonly int InnerColor = Shader.PropertyToID("_InnerColor");
 
     private static Transform BoxParent => field ??= new GameObject("RandomizerBoxes").transform;
 
@@ -315,7 +296,11 @@ public class RandomizerBoxPrefab : MonoBehaviour {
 
     private static readonly Dictionary<(bool, float), Material> MaterialCache = new();
 
-    private static Material LitMaterial => field ??= CreateLitMaterial();
+    private static AssetBundle AssetBundle => field ??= AssetBundle.LoadFromMemory(RandomizerResources.ReadResource("box.assetbundle"));
+
+    private static Material LitMaterial => field ??= AssetBundle.LoadAsset<Material>("assets/box-lit.mat");
+
+    private static Material UnlitMaterial => field ??= AssetBundle.LoadAsset<Material>("assets/box-unlit.mat");
 
     public RandomizerBox Box = null!;
 

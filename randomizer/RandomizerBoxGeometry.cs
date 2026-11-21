@@ -54,21 +54,22 @@ public static class RandomizerBoxGeometry {
         var innerPaths = Clipper.InflatePaths(outerPaths, -RandomizerBoxPrefab.EdgeWidth * Scale, JoinType.Miter, EndType.Polygon);
         var edge = Clipper.Difference(outerPaths, innerPaths, FillRule.Positive);
 
-        var edgeResult = Clipper.Triangulate(edge, out var edgeTriangulation, false);
+        var edgeResult = Clipper.Triangulate(edge, out var edgeTriangulation);
         Paths64 innerTriangulation;
         if (edgeResult is not (TriangulateResult.success or TriangulateResult.noPolygons)) {
-            Randomizer.log($"Edge triangulation of failed, box will have no edge");
-            if (Clipper.Triangulate(outerPaths, out innerTriangulation, false) != TriangulateResult.success) {
+            Randomizer.log("Edge triangulation of failed, box will have no edge");
+            if (Clipper.Triangulate(outerPaths, out innerTriangulation) != TriangulateResult.success) {
                 Randomizer.log("Outer path also failed to triangulate, falling back to rectangle");
                 return null;
             }
         } else {
-            Clipper.Triangulate(innerPaths, out innerTriangulation, false);
+            Clipper.Triangulate(innerPaths, out innerTriangulation);
         }
 
         if (isPreview) {
             previewPaths = Clipper.InflatePaths(previewPaths, 0.1 * Scale, JoinType.Round, EndType.Round);
-            Clipper.Triangulate(previewPaths, out var previewTriangulation, false);
+            outerPaths.AddRange(previewPaths);
+            Clipper.Triangulate(previewPaths, out var previewTriangulation);
             edgeTriangulation.AddRange(previewTriangulation);
         }
 
@@ -79,20 +80,53 @@ public static class RandomizerBoxGeometry {
         };
     }
 
-    public static void VisualVertices(Shape shape, float z, Color fillColor, Color edgeColor,
-        out Vector3[] vertices, out int[] triangles, out Color[] colors) {
+    public static void VisualVertices(Shape shape, float z,
+        out Vector3[] meshVertices, out int[] meshTriangles, out Vector4[] meshTangents) {
 
+        var outerPaths = shape.Outline;
         var edgeTriangulation = shape.EdgeTriangles;
         var innerTriangulation = shape.FillTriangles;
+
         var edgeCount = edgeTriangulation.Count * 3;
         var innerCount = innerTriangulation.Count * 3;
-        vertices = new Vector3[edgeCount + innerCount];
+        var vertices = new Vector3[edgeCount + innerCount];
+        var edgeValues = new Vector4[vertices.Length];
+
+        for (var i = 0; i < edgeValues.Length; i++) {
+            edgeValues[i] = new Vector4(1f, 1f, 1f, 0f);
+        }
+
+        var outerPrevs = new Dictionary<Point64, Point64>();
+        foreach (var loop in outerPaths) {
+            for (var i = 0; i < loop.Count; i++) {
+                outerPrevs[loop[i]] = i == 0 ? loop[^1] : loop[i - 1];
+            }
+        }
+
+        void AddVertex(int idxBase, int v, List<Point64> tri) {
+            var idx = idxBase + v;
+            var point = tri[v];
+            vertices[idx] = new Vector3(point.X * ScaleDown, point.Y * ScaleDown, z);
+
+            var edgeValue = edgeValues[idx];
+            if (outerPrevs.TryGetValue(point, out var outerPrev)) {
+                edgeValue.w = 1f;
+                edgeValue[v] = 0f;
+
+                var vPrev = (v + 2) % 3;
+                if (tri[vPrev] == outerPrev) {
+                    edgeValue[vPrev] = 0f;
+                }
+            }
+
+            edgeValues[idx] = edgeValue;
+        }
 
         for (var i = 0; i < edgeTriangulation.Count; i++) {
             var tri = edgeTriangulation[i];
-            vertices[i * 3] = new Vector3(tri[0].X * ScaleDown, tri[0].Y * ScaleDown, z);
-            vertices[i * 3 + 1] = new Vector3(tri[1].X * ScaleDown, tri[1].Y * ScaleDown, z);
-            vertices[i * 3 + 2] = new Vector3(tri[2].X * ScaleDown, tri[2].Y * ScaleDown, z);
+            AddVertex(i * 3, 0, tri);
+            AddVertex(i * 3, 1, tri);
+            AddVertex(i * 3, 2, tri);
         }
 
         for (var i = 0; i < innerTriangulation.Count; i++) {
@@ -102,28 +136,23 @@ public static class RandomizerBoxGeometry {
             vertices[edgeCount + i * 3 + 2] = new Vector3(tri[2].X * ScaleDown, tri[2].Y * ScaleDown, z);
         }
 
-        triangles = new int[vertices.Length];
+        var triangles = new int[vertices.Length];
         for (var i = 0; i < triangles.Length; i++) {
             triangles[i] = i;
         }
 
-        colors = new Color[vertices.Length];
-        for (var i = 0; i < edgeCount; i++) {
-            colors[i] = edgeColor;
-        }
-
-        for (var i = 0; i < innerCount; i++) {
-            colors[edgeCount + i] = fillColor;
-        }
+        meshVertices = vertices;
+        meshTriangles = triangles;
+        meshTangents = edgeValues;
     }
 
-    public static void ColliderVertices(Paths64 paths, out List<Vector3> vertices, out List<int> tris) {
+    public static void ColliderVertices(Shape shape, out List<Vector3> vertices, out List<int> tris) {
         var z = RandomizerBoxPrefab.ColliderDepth * 0.5f;
 
         vertices = new List<Vector3>();
         tris = new List<int>();
 
-        foreach (var path in paths) {
+        foreach (var path in shape.Outline) {
             var firstIdx = vertices.Count;
 
             foreach (var p in path) {
@@ -172,7 +201,7 @@ public static class RandomizerBoxGeometry {
         return new Vector2((float)(x / (3 * twiceArea) * ScaleDown), (float)(y / (3 * twiceArea) * ScaleDown));
     }
 
-    public static List<object>? ToRawShape(BoxShapeType shapeType, Paths64 paths, Vector2 offset) {
+    public static List<object>? ToRawShape(BoxShapeType shapeType, Shape shape, Vector2 offset) {
         if (shapeType == BoxShapeType.PreviewPolygon) {
             return null;
         }
@@ -183,6 +212,7 @@ public static class RandomizerBoxGeometry {
             _ => throw new ArgumentOutOfRangeException(nameof(shapeType), shapeType, null),
         }];
 
+        var paths = shape.Outline;
         for (var i = 0; i < paths.Count; i++) {
             if (i != 0) {
                 rawShape.Add("loop");

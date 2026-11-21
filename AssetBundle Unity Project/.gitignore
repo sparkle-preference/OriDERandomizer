@@ -1,0 +1,9 @@
+# Unity
+Library
+obj
+Temp
+*.sln
+*.csproj
+
+# output dir for asset bundles
+AssetBundles
