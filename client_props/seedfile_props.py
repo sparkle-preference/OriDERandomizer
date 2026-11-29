@@ -968,7 +968,11 @@ class BoxGeometry(unittest.TestCase):
         self.assertAlmostEqual(sum(abs(area(t)) for t in g["mesh"]), covered(g), delta=1e-3 * (1 + rim(g)))
         self.assertEqual([tuple(v) for v in g["vertices"]], [p + (0.0,) for t in g["mesh"] for p in t])
         self.assertEqual(g["triangles"], list(range(len(g["vertices"]))))
-        self.assertEqual(g["edgeColored"], 3 * len(g["edge"]))
+        # the shader colors a vertex as the outer edge where w is 1: exactly the outline's own points
+        on_outline = {p for path in g["outline"] for p in path}
+        edge_points = [p for t in g["edge"] for p in t]
+        self.assertEqual([t[3] for t in g["tangents"][:len(edge_points)]], [float(p in on_outline) for p in edge_points])
+        self.assertTrue(all(t == [1, 1, 1, 0] for t in g["tangents"][len(edge_points):]))
 
     @settings(max_examples=examples(150))
     @given(SF.drawn_shapes())

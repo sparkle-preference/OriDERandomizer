@@ -357,10 +357,10 @@ public static class SeedfileGlue {
             p.X * (double)RandomizerBoxGeometry.ScaleDown + offset.x, p.Y * (double)RandomizerBoxGeometry.ScaleDown + offset.y,
         }).ToList()).ToList();
         Func<UnityEngine.Vector3, List<double>> placed = v => new List<double> { v.x + (double)offset.x, v.y + (double)offset.y, v.z };
-        RandomizerBoxGeometry.VisualVertices(shape, 0f, UnityEngine.Color.white, UnityEngine.Color.black, out var vertices, out var triangles, out var colors);
-        RandomizerBoxGeometry.ColliderVertices(shape.Outline, out var walls, out var wallTriangles);
+        RandomizerBoxGeometry.VisualVertices(shape, 0f, out var vertices, out var triangles, out var tangents);
+        RandomizerBoxGeometry.ColliderVertices(shape, out var walls, out var wallTriangles);
         Func<UnityEngine.Vector2, UnityEngine.Vector2> same = p => p;
-        var raw = RandomizerBoxGeometry.ToRawShape(box.ShapeType, shape.Outline, offset) ?? box.SimplifiedShape;
+        var raw = RandomizerBoxGeometry.ToRawShape(box.ShapeType, shape, offset) ?? box.SimplifiedShape;
         var centroid = RandomizerBoxGeometry.Centroid(shape.Outline);
         return new Dictionary<string, object> {
             { "centroid", new List<double> { centroid.x + (double)offset.x, centroid.y + (double)offset.y } },
@@ -369,7 +369,7 @@ public static class SeedfileGlue {
             { "fill", world(shape.FillTriangles) },
             { "vertices", vertices.Select(placed).ToList() },
             { "triangles", triangles.ToList() },
-            { "edgeColored", colors.Count(c => c == UnityEngine.Color.black) },
+            { "tangents", tangents.Select(t => new List<double> { t.x, t.y, t.z, t.w }).ToList() },
             { "walls", walls.Select(placed).ToList() },
             { "wallTriangles", wallTriangles },
             { "rewrite", (string)MapShape.Invoke(null, new object[] { raw, same }) },
