@@ -356,10 +356,8 @@ public static class RandomizerBonus {
                     return;
                 }
 
-                if (Characters.Sein.Inventory.GetRandomizerItem(ID) > 0) {
-                    v = Characters.Sein.Inventory.IncRandomizerItem(ID, -1);
-                    RandomizerSwitch.PickupMessage("Skill Velocity Upgrade x" + v);
-                }
+                v = Characters.Sein.Inventory.IncRandomizerItem(ID, -1);
+                RandomizerSwitch.PickupMessage("Skill Velocity Upgrade x" + v);
 
                 break;
             case 34:
@@ -391,10 +389,8 @@ public static class RandomizerBonus {
                     return;
                 }
 
-                if (Characters.Sein.Inventory.GetRandomizerItem(ID) > 0) {
-                    j = Characters.Sein.Inventory.IncRandomizerItem(ID, -1);
-                    RandomizerSwitch.PickupMessage("Jump Upgrade x" + j);
-                }
+                j = Characters.Sein.Inventory.IncRandomizerItem(ID, -1);
+                RandomizerSwitch.PickupMessage("Jump Upgrade x" + j);
 
                 break;
             case 38:
