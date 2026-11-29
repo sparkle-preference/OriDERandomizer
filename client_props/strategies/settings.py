@@ -241,11 +241,3 @@ def stat_inventory(draw, ids, zones):
         else:
             held[id_] = draw(st.integers(0, 300))
     return held
-
-
-# --- versions ---
-
-dll_version = st.one_of(
-    st.tuples(st.sampled_from([4, 5]), st.sampled_from([0, 8, 9, 10]), st.integers(0, 30)),
-    st.tuples(st.integers(0, 99), st.integers(0, 99), st.integers(0, 99)),
-).map(lambda t: "%d.%d.%d" % t)

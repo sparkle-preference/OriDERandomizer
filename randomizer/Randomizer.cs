@@ -18,11 +18,6 @@ public static class Randomizer {
     // the netcode host this build points at; changing it moves every install (RandomizerSettings)
     public static string NETCODE_HOST = "bf.orirando.com";
 
-    // 4.9.x is the 5.0 beta: numeric on the wire, "5.0 beta vN" on screen
-    public static bool IsBeta => VERSION.StartsWith("4.9.");
-
-    public static string DisplayVersion => IsBeta ? "5.0 beta v" + VERSION.Substring(4) : VERSION;
-
     public static void initialize() {
         SaveSoon = false;
         try {
@@ -143,15 +138,6 @@ public static class Randomizer {
             var lastLine = "";
             var lastLineNum = -1;
             try {
-                // TODO: delete after 10-02-2026
-                if (File.Exists(SeedFilePath) && RandomizerLeague.RefusesFile(SeedFilePath)) {
-                    log("league: refusing to load " + SeedFilePath + " on a beta build");
-                    MessageQueue.Enqueue(new RandomizerUI.Message(
-                        RandomizerLeague.Refusal, RandomizerUI.Message.ErrorBgColor, 12f));
-                    RandomizerBonusSkill.Reset();
-                    return;
-                }
-
                 if (File.Exists(SeedFilePath)) {
                     var allLines = File.ReadAllLines(SeedFilePath).ToList();
                     // a header that throws must not leave the last seed's items at their locations
@@ -1237,7 +1223,7 @@ public static class Randomizer {
             return;
         }
 
-        var seedInfo = "v" + DisplayVersion;
+        var seedInfo = "v" + VERSION;
         seedInfo += "- seed loaded: " + DisplayMeta();
         // both default files present and nothing handed in: say which one won
         if (IsDefaultSeedFilePath(SeedFilePath) && File.Exists("randomizer.bfr") && File.Exists("randomizer.dat")) {

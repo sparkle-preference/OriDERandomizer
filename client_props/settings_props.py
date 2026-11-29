@@ -1,5 +1,5 @@
-"""Settings file, binds, Color.txt, stats formatting and the display version: what the client writes reads
-back, the same in every locale, and agrees with the server where both name the same thing."""
+"""Settings file, binds, Color.txt and stats formatting: what the client writes reads back, the same in
+every locale, and agrees with the server where both name the same thing."""
 import itertools
 import os
 import re
@@ -7,7 +7,6 @@ import unittest
 
 from hypothesis import assume, given, note, settings, strategies as st
 
-from util import display_version
 from client_props.base import CLIENT, HERE, client_file, examples
 from client_props.cs_bridge import CsError, outcome, slice_bridge
 from client_props.strategies import settings as ss
@@ -17,36 +16,23 @@ CS = os.path.join(HERE, "cs", "settings")
 LOCALES = ["de-DE", "fr-FR", "tr-TR", "fi-FI"]
 locale = st.sampled_from(LOCALES)
 
-S = K = V = None    # settings + colors + stats, binds (links the game dll), display version
+S = K = None    # settings + colors + stats, binds (links the game dll)
 SETTINGS = {}       # name -> RandomizerSettings' own description of the setting
 NETCODE = None
 CORE, KEYS, PADS, DEFAULT_BINDS = [], [], [], {}
 
 
 def setUpModule():
-    global S, K, V, NETCODE
+    global S, K, NETCODE
     S = slice_bridge("settings", ["randomizer/RandomizerSettings.cs", "randomizer/RandomizerColorManager.cs",
                                   "randomizer/RandomizerStatsManager.cs"],
                      extra=[os.path.join(CS, "Stubs.cs"), os.path.join(CS, "Glue.cs")])
     K = slice_bridge("settings_binds", ["randomizer/RandomizerRebinding.cs"],
                      extra=[os.path.join(CS, "BindsStubs.cs"), os.path.join(CS, "BindsGlue.cs")], game=True)
-    V = slice_bridge("settings_version", [], extra=[version_source()])
     SETTINGS.update((d["name"], d) for d in S.call("SettingsGlue.Describe"))
     NETCODE = S.get("Randomizer.NETCODE_HOST")
     CORE[:], KEYS[:], PADS[:] = K.call("BindsGlue.CoreNames"), K.call("BindsGlue.KeyNames"), K.call("BindsGlue.PadNames")
     DEFAULT_BINDS.update(K.get("RandomizerRebinding.DefaultBinds"))
-
-
-def version_source():
-    """Randomizer.cs is too entangled to compile here, so its two version lines are lifted verbatim."""
-    text = client_file("randomizer/Randomizer.cs").decode("utf-8-sig")
-    lines = [m.group(0).strip() for m in re.finditer(r"^\s*public static \w+ (IsBeta|DisplayVersion) =>.*;\s*$", text, re.M)]
-    assert len(lines) == 2, lines
-    os.makedirs(os.path.join(WORK, "version"), exist_ok=True)
-    path = os.path.join(WORK, "version", "DisplayVersion.cs")
-    with open(path, "w", newline="\n") as f:
-        f.write("static class Randomizer {\n    public static string VERSION;\n    %s\n}\n" % "\n    ".join(lines))
-    return path
 
 
 def fresh(folder, culture=""):
@@ -703,13 +689,3 @@ class Stats(unittest.TestCase):
     def test_every_stats_id_is_in_the_id_list(self):
         entries, _ = id_doc()
         self.assertEqual([i for _, i in ROLES if not documented(i, entries)], [])
-
-
-# --- the display version ---
-
-class DisplayVersion(unittest.TestCase):
-    @settings(max_examples=examples(200))
-    @given(ss.dll_version)
-    def test_the_client_names_a_version_as_the_server_does(self, version):
-        V.set("Randomizer.VERSION", version)
-        self.assertEqual(V.get("Randomizer.DisplayVersion"), display_version(version))

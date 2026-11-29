@@ -7,7 +7,7 @@ public static class RandomizerCreditsManager {
         CreditsDone = false;
         Credits = new List<KeyValuePair<string, int>>();
         Credits.Add(new KeyValuePair<string, int>(
-            @"ANCHORTOPPARAMS_20_9_2_Ori DE Randomizer (" + Randomizer.DisplayVersion + @")
+            @"ANCHORTOPPARAMS_20_9_2_Ori DE Randomizer (" + Randomizer.VERSION + @")
 Developed by:
 Torin  *Eiko*  @Vulajin@
 $d265f27$  #Kirefel#  <style color=4E79FE>:AsmPrgmC3</>" + (BingoController.Active ? "\n\nBingo by *Eiko*" : ""), 14));
