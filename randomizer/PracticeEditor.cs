@@ -1321,6 +1321,7 @@ public static class PracticeEditor {
             }
 
             shown.SetActive(true);
+            var refill = (tint.a > 0f) != (fill.a > 0f);
 
             if (strength != opacity || tint != fill) {
                 opacity = strength;
@@ -1332,7 +1333,7 @@ public static class PracticeEditor {
                 renderer.SetPropertyBlock(properties);
             }
 
-            if (!(area == rect && sides == edges && z == depth)) {
+            if (refill || !(area == rect && sides == edges && z == depth)) {
                 Build(area, sides, z);
             }
         }
