@@ -83,6 +83,9 @@
   .pick > span { min-width: 0; }
   .pick .chip { display: inline-block; background: #2b333d; border-radius: 12px; padding: 1px 8px; margin: 2px 4px 2px 0; cursor: pointer; overflow-wrap: anywhere; }
   .pick .chip b { margin-left: 6px; color: #ff9a9a; }
+  .pick .chip.editing { opacity: 0.45; outline: 2px dashed #888; }
+  .pick .chip.drop-before { box-shadow: -3px 0 0 #9fc6ff; }
+  .pick .chip.drop-after { box-shadow: 3px 0 0 #9fc6ff; }
   .pick input { border: 0; background: transparent; color: inherit; flex: 1 1 60px; min-width: 60px; padding: 3px 4px; outline: none; }
   .pick .menu { display: none; position: absolute; z-index: 1000; left: 0; right: 0; top: 100%; max-height: 280px; overflow: auto; background: #1c2229; border: 1px solid #3a4553; border-radius: 4px; }
   .pick .menu.open { display: block; }
@@ -283,13 +286,15 @@
   var $ = function (id) { return document.getElementById(id); };
   var say = function (text, cls) { var m = $('message'); m.textContent = text; m.className = cls || 'muted'; m.title = ''; };
 
+  // fetch rejects only when nothing answers: the game closed, or restarted since this page opened
+  var LOST = 'Lost the game. If it closed or restarted, open the editor in the game again.';
   function api(url, opts) {
     return fetch(url, Object.assign({ cache: 'no-store' }, opts || {})).then(function (r) {
       return r.json().then(function (j) {
         if (!r.ok) { var e = new Error(j.error || r.status); e.status = r.status; e.body = j; throw e; }
         return j;
       });
-    });
+    }, function () { var e = new Error('the game is not answering'); e.gone = true; throw e; });
   }
 
   function load() {
@@ -321,7 +326,7 @@
       loadEnemies(state.seed ? s.enemies : null);
       render(); if (!state.seed) renderPlacements(); state.shown = JSON.stringify(collect()); say('Loaded.', 'ok');
       return state.seed ? null : loadGhosts();
-    }).catch(function (e) { say('Could not reach the game: ' + e.message, 'bad'); });
+    }).catch(function (e) { say(e.gone ? LOST : 'Could not reach the game: ' + e.message, 'bad'); });
   }
 
   // a long path keeps its drive and as many of its last folders as fit
@@ -573,34 +578,66 @@
     var input = document.createElement('input'); input.type = 'text'; input.placeholder = placeholder();
     var menu = document.createElement('div'); menu.className = 'menu';
     root.appendChild(chips); root.appendChild(input); root.appendChild(menu);
-    var hi = -1, shown = [], dragFrom = null;
+    // editing: the chip whose code is in the input, which Enter replaces in place
+    var hi = -1, shown = [], dragFrom = null, dropAt = null, editing = null;
 
     function placeholder() { return (typeof cfg.placeholder === 'function' ? cfg.placeholder() : cfg.placeholder) || 'type to search items'; }
     function list() { return cfg.get() || []; }
     function commit(l) { cfg.set(l); drawChips(); }
     function drawChips() {
       chips.innerHTML = '';
+      if (editing !== null && editing >= list().length) editing = null;
       list().forEach(function (v, i) {
-        var s = document.createElement('span'); s.className = 'chip'; s.textContent = nameOf(v); s.title = v;
+        var s = document.createElement('span'); s.className = i === editing ? 'chip editing' : 'chip'; s.textContent = nameOf(v);
+        s.title = i === editing ? 'Editing: Enter replaces this, Escape cancels' : v;
         var b = document.createElement('b'); b.textContent = '×';
-        b.onclick = function (ev) { ev.stopPropagation(); var l = list().slice(); l.splice(i, 1); commit(l); };
-        s.onclick = function () { var l = list().slice(); l.splice(i, 1); commit(l); input.value = v; input.focus(); open(); };
+        b.onclick = function (ev) {
+          ev.stopPropagation();
+          if (editing === i) { editing = null; input.value = ''; } else if (editing !== null && editing > i) editing--;
+          var l = list().slice(); l.splice(i, 1); commit(l);
+        };
+        s.onclick = function () { editing = i; input.value = v; drawChips(); input.focus(); open(); };
         // dropping a chip on another puts it at that chip's place, as the plando editor does
         s.draggable = true;
-        s.ondragstart = function (ev) { dragFrom = i; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', v); };
-        s.ondragover = function (ev) { if (dragFrom !== null) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; } };
-        s.ondrop = function (ev) {
-          ev.preventDefault(); ev.stopPropagation();
-          var from = dragFrom; dragFrom = null;
-          if (from === null || from === i) return;
-          var l = list().slice(); l.splice(i, 0, l.splice(from, 1)[0]); commit(l);
-        };
-        s.ondragend = function () { dragFrom = null; };
+        // a private type, not text: a text drag pastes into the input instead of moving the chip
+        s.ondragstart = function (ev) { dragFrom = i; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('application/x-pick-chip', String(i)); };
+        s.ondragover = function (ev) { aim(ev, i); };
+        s.ondragend = function () { dragFrom = null; mark(null); };
         s.appendChild(b); chips.appendChild(s);
       });
       input.placeholder = list().length ? '' : placeholder();
     }
-    function add(value) { var l = list().slice(); l.push(value); commit(l); input.value = ''; close(); input.focus(); }
+    // a drop lands at the bar; a gap between chips leaves the bar be, and past the chips is last
+    function aim(ev, i) {
+      if (dragFrom === null) return;
+      ev.preventDefault(); ev.stopPropagation(); ev.dataTransfer.dropEffect = 'move';
+      mark(i);
+    }
+    function mark(i) {
+      dropAt = i;
+      Array.prototype.forEach.call(chips.children, function (c, k) {
+        c.classList.toggle('drop-before', k === i && i < dragFrom);
+        c.classList.toggle('drop-after', k === i && i > dragFrom);
+      });
+    }
+    root.ondragenter = function (ev) { if (dragFrom !== null) ev.preventDefault(); };
+    root.ondragover = function (ev) { aim(ev, ev.target === chips && dropAt !== null ? dropAt : list().length - 1); };
+    root.ondragleave = function (ev) { if (!root.contains(ev.relatedTarget)) mark(null); };
+    root.ondrop = function (ev) {
+      if (dragFrom === null) return;
+      ev.preventDefault();
+      var from = dragFrom, to = dropAt; dragFrom = null; mark(null);
+      if (to === null || to === from) return;
+      var l = list().slice(); l.splice(to, 0, l.splice(from, 1)[0]);
+      if (editing === from) editing = to;
+      else if (editing !== null) editing += from < editing && editing <= to ? -1 : to <= editing && editing < from ? 1 : 0;
+      commit(l);
+    };
+    function add(value) {
+      var l = list().slice();
+      if (editing !== null) l[editing] = value; else l.push(value);
+      editing = null; commit(l); input.value = ''; close(); input.focus();
+    }
     function open() {
       var q = input.value.trim().toLowerCase();
       menu.innerHTML = ''; shown = []; hi = -1;
@@ -645,8 +682,8 @@
         else if (validCode(input.value)) add(input.value.trim());
         else if (shown.length === 1) choose(shown[0].opt);
       }
-      else if (ev.key === 'Escape') close();
-      else if (ev.key === 'Backspace' && input.value === '' && list().length) { var l = list().slice(); l.pop(); commit(l); }
+      else if (ev.key === 'Escape') { close(); if (editing !== null) { editing = null; input.value = ''; drawChips(); } }
+      else if (ev.key === 'Backspace' && input.value === '' && editing === null && list().length) { var l = list().slice(); l.pop(); commit(l); }
     };
     root.onclick = function () { input.focus(); };
     root.refresh = drawChips;
@@ -2245,12 +2282,14 @@
   var pane = Math.random().toString(36).slice(2);
   var paneNew = true;
   var paneTitle = document.title;
+  var away = false;
   function checkIn() {
     var see = document.hasFocus && document.hasFocus();
     return api('/api/pane?id=' + pane + (paneNew ? '&new=1' : '') + (see ? '&see=1' : '')).then(function (r) {
       paneNew = false;
+      if (away) { away = false; say('Reconnected to the game.', 'ok'); }
       if (r.reload) { turned(); window.scrollTo(0, 0); load(); }
-    }).catch(function () { });
+    }).catch(function (e) { if (e.gone && !away) { away = true; say(LOST, 'bad'); } });
   }
   // a background tab cannot raise itself, so it marks its title until it is looked at
   function turned() {
