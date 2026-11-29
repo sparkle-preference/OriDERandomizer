@@ -22,6 +22,8 @@ public static class BingoEnemyKinds {
         { "iceSlugEnemy", "Slimes" },
         { "starSlugEnemy", "Slimes" },
         { "armouredRammingEnemy", "Rhinos" },
+        // a broken shell swaps the rhino for an unarmored copy, which keeps Unity's clone name
+        { "rammingEnemy(Clone)", "Rhinos" },
         { "jumpShootSharkEnemy", "Sharks" },
         { "jumpShootSharkEnemyFire", "Sharks" },
         { "floatTurretEnemyFire", "Elementals" },
