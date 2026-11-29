@@ -624,7 +624,7 @@ public static class PracticeEditor {
         showWindow = !GUILayout.Button("Minimize");
 
         MenuRow();
-        GUILayout.Label("Right click to teleport Ori.");
+        GUILayout.Label("WASD to move camera. Right click to teleport Ori (and load world around).");
         GUILayout.Label("");
 
         if (!Seed && HasVariant) {
