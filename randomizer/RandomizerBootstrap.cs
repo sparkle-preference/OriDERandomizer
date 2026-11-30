@@ -10,6 +10,8 @@ public class RandomizerBootstrap {
         Events.Scheduler.OnSceneLoaded.Add(BootstrapSceneLoaded);
         Events.Scheduler.OnSceneRootEnabledAfterSerialize.Add(BootstrapSceneAfterSerialize);
         Events.Scheduler.OnGameStartLate.Add(PreloadScenes);
+        // on enable, not load: the scene manager registers roots it then drops unseen
+        Events.Scheduler.OnSceneRootPreEnabled.Add(RandomizerDirtyWater.OnScene);
     }
 
     public static void FixedUpdate() {
@@ -48,8 +50,6 @@ public class RandomizerBootstrap {
         if (RandomizerEnhancedMode.WaterBootstrapScenes.ContainsKey(sceneRoot.name)) {
             RandomizerEnhancedMode.BootstrapSceneWater(sceneRoot);
         }
-
-        RandomizerDirtyWater.OnScene(sceneRoot);
 
         if (sceneRoot.name == Randomizer.SpawnScene) {
             BootstrapRandomSpawnTeleportLocation(sceneRoot);
