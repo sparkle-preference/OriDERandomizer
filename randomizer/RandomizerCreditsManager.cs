@@ -85,12 +85,17 @@ Winners:	Team StoryTime (Dedew and Covert_Muffin)
     }
 
     public static void Tick() {
-        NextCreditCountdown--;
         if (Scenes.Manager.CurrentScene.Scene != "creditsScreen") {
             End();
             return;
         }
 
+        // a pause freezes the page on screen, so it freezes the countdown too
+        if (Game.UI.MainMenuVisible) {
+            return;
+        }
+
+        NextCreditCountdown--;
         if (NextCreditCountdown <= 0) {
             if (Credits.Count == 0) {
                 End();
