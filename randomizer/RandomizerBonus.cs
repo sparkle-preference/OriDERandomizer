@@ -1004,7 +1004,8 @@ public static class RandomizerBonus {
 
     public static bool EnhancedGrenade => Randomizer.Inventory.GetRandomizerItem(420) > 0 && !RandomizerBonusSkill.IsActive(115);
 
-    public static bool EnhancedCleanWater => Randomizer.Inventory.GetRandomizerItem(422) > 0 && !RandomizerBonusSkill.IsActive(115);
+    // the one Enhanced that acts without its base, so it waits for Clean Water itself
+    public static bool EnhancedCleanWater => Randomizer.Inventory.GetRandomizerItem(422) > 0 && Sein.World.Events.WaterPurified && !RandomizerBonusSkill.IsActive(115);
 
     private static Dictionary<int, String> BonusNames = new Dictionary<int, String> {
         { 6, "Attack Upgrade" },
