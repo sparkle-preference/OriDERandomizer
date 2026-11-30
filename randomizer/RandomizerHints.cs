@@ -7,14 +7,16 @@ using Game;
 public static class RandomizerHints {
     public delegate String StringMaker();
 
+    private static string GlossaryNote => $"(See all Bonus Item Descriptions in the Bonus Item Glossary at {RandomizerSettings.DevSettings.BuiltinHost.Value}/faq)";
+
     // shown at every hint level; one copy so the two lists can't drift
     private static readonly List<StringMaker> CommonTips = new List<StringMaker> {
-        () => "Extra Double Jump lets you jump an additional time in the air.\nIt requires $Double Jump$ and stacks with #Triple Jump# in the *Blue* Ability Tree\n(See all Bonus Item Descriptions in the Bonus Item Glossary at orirando.com/faq)",
-        () => "Extra Air Dash lets you dash an additional time in the air.\nIt requires $Dash$ and the ability #Air Dash#\n(See all Bonus Item Descriptions in the Bonus Item Glossary at orirando.com/faq)",
-        () => "Health Regeneration restores your Health slowly over time\n(See all Bonus Item Descriptions in the Bonus Item Glossary at orirando.com/faq)",
-        () => "Energy Regeneration restores your Energy slowly over time\n(See all Bonus Item Descriptions in the Bonus Item Glossary at orirando.com/faq)",
-        () => "Charge Dash Efficiency halves the Energy cost of #Charge Dash#\n(See all Bonus Item Descriptions in the Bonus Item Glossary at orirando.com/faq)",
-        () => "Spirit Light Efficiency grants 100% increased experience from all sources.\nIt stacks (additively) with #Spirit Efficiency# and #Spirit Potency#\n(See all Bonus Item Descriptions in the Bonus Item Glossary at orirando.com/faq)",
+        () => "Extra Double Jump lets you jump an additional time in the air.\nIt requires $Double Jump$ and stacks with #Triple Jump# in the *Blue* Ability Tree\n" + GlossaryNote,
+        () => "Extra Air Dash lets you dash an additional time in the air.\nIt requires $Dash$ and the ability #Air Dash#\n" + GlossaryNote,
+        () => "Health Regeneration restores your Health slowly over time\n" + GlossaryNote,
+        () => "Energy Regeneration restores your Energy slowly over time\n" + GlossaryNote,
+        () => "Charge Dash Efficiency halves the Energy cost of #Charge Dash#\n" + GlossaryNote,
+        () => "Spirit Light Efficiency grants 100% increased experience from all sources.\nIt stacks (additively) with #Spirit Efficiency# and #Spirit Potency#\n" + GlossaryNote,
         () => $"Join the Ori community at {RandomizerSettings.DevSettings.BuiltinHost.Value}/discord",
         () => "Use the Logic Helper map filter to check which pickups are currently in logic",
         () => "Some enemies are immune to some spikes, allowing them to be lured surprising distances",

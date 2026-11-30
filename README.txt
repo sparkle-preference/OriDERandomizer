@@ -6,14 +6,14 @@ Built on top of Torin's (@tksstepan) incredible work.
 
 Up-to-date information for players found on the website:
 
-https://orirando.com/faq                   Guides for installing, generating seeds, trackers, Archipelago, etc
-https://orirando.com/patchnotes            Change log
-https://orirando.com/discord               Join the community discord server
+https://bf.orirando.com/faq                   Guides for installing, generating seeds, trackers, Archipelago, etc
+https://bf.orirando.com/patchnotes            Change log
+https://bf.orirando.com/discord               Join the community discord server
 ----------------------------
 
 Setup:
-Install with the Rando App from https://orirando.com/app, or by hand: put Assembly-CSharp.dll in Steam/steamapps/common/Ori DE/oriDE_Data/Managed.
-Generate a seed at https://orirando.com and put the downloaded randomizer.bfr next to OriDE.exe.
+Install with the Rando App from https://bf.orirando.com/app, or by hand: put Assembly-CSharp.dll in Steam/steamapps/common/Ori DE/oriDE_Data/Managed.
+Generate a seed at https://bf.orirando.com and put the downloaded randomizer.bfr next to OriDE.exe.
 
 The randomizer only works with Ori and the Blind Forest: Definitive Edition on PC. The Windows Store version cannot be modded.
 

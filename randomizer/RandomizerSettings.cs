@@ -221,11 +221,11 @@ public static class RandomizerSettings {
             writer.WriteLine("// After saving, reload the randomizer (alt+L by default) to update your settings without restarting the game.");
             writer.WriteLine("");
             writer.WriteLine("// Words in square brackets ([]) are Ori base game binds (e.g. [Jump], [Climb])");
-            writer.WriteLine("//    These binds can be changed in the in-game rebinding editor, or using the editor at orirando.com/rebinds");
+            writer.WriteLine($"//    These binds can be changed in the in-game rebinding editor, or using the editor at {DevSettings.BuiltinHost.Value}/rebinds");
             writer.WriteLine("// Words in double square brackets ([[]]) are rando-specific binds (e.g. [[Grenade Jump]])");
             writer.WriteLine("//    and can be changed in RandomizerRebinding.txt");
             writer.WriteLine("");
-            writer.WriteLine("// If you have any questions, please ask for help in the discord (orirando.com/discord, #bf-randomizer)");
+            writer.WriteLine($"// If you have any questions, please ask for help in the discord ({DevSettings.BuiltinHost.Value}/discord, #bf-randomizer)");
             writer.WriteLine("");
             foreach (var setting in All) {
                 if (setting.Value.Hidden && !Dev.Value && setting.Value.IsDefault()) {
