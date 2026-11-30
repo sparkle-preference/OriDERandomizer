@@ -21,6 +21,8 @@ public static class RandomizerHints {
         () => "Use the Logic Helper map filter to check which pickups are currently in logic",
         () => "Some enemies are immune to some spikes, allowing them to be lured surprising distances",
         () => "The top of the Ginso escape will always teleport you to Thornfelt Swamp",
+        () => "In @Mount Horu@, half of the rooms (L1, L2, L4, and R2) require *Stomp* to complete.",
+        () => Randomizer.OpenMode ? "In the #Forlorn Ruins#, there are 5 pickups reachable from the teleporter just by using the orb." : null,
         () => "Tired of seeing these tips while you warp?\nOpen Settings -> Rando UI -> Warping Tips -> Disabled",
         () => "Warping is the perfect time to stretch your hands. Try it now!",
         () => BingoController.Active ? "Every bingo square has help text explaining how it works in detail!\nView it by clicking the ? in the bottom left of the square" : null
