@@ -155,6 +155,13 @@ public static class RandomizerDirtyWater {
     private static bool wasEnabled = true;
     private static RandomizerSettings.DirtyWaterMode wasMode = RandomizerSettings.DirtyWaterMode.Partial;
 
+    // the per-scene trail is for a Dev install; failures log for everyone
+    private static void Trace(string message) {
+        if (RandomizerSettings.Dev) {
+            Randomizer.log("dirty water: " + message);
+        }
+    }
+
     // scenes loaded while the setting was off get dressed once it is back on; Partial and Full swap in place
     public static void Tick() {
         var on = Enabled;
@@ -337,7 +344,7 @@ public static class RandomizerDirtyWater {
             }
 
             layout = candidate;
-            Randomizer.log("dirty water: layout from " + layout.Donor + ": " + layout.Pieces.Count + " pieces, " + layout.Kinds.Count + " kinds, pool "
+            Trace("layout from " + layout.Donor + ": " + layout.Pieces.Count + " pieces, " + layout.Kinds.Count + " kinds, pool "
                 + layout.Width.ToString("0.0") + " x " + layout.Depth.ToString("0.0"));
             return "layout from " + layout.Donor + " (" + layout.Pieces.Count + " pieces)";
         }
@@ -371,7 +378,7 @@ public static class RandomizerDirtyWater {
             }
         }
 
-        Randomizer.log("dirty water: preloading " + DonorScene + " (" + donorPins.Count + " scenes pinned)");
+        Trace("preloading " + DonorScene + " (" + donorPins.Count + " scenes pinned)");
     }
 
     // only the pins the preload made: anyone else's (a warp's, the preloader's) stay
@@ -567,7 +574,7 @@ public static class RandomizerDirtyWater {
             return;
         }
 
-        Randomizer.log("dirty water: " + root.name + (full ? " (listed)" : "") + " has " + groups.Count + " of " + all.Count + " water groups loose, " + component.Natives.Count
+        Trace(root.name + (full ? " (listed)" : "") + " has " + groups.Count + " of " + all.Count + " water groups loose, " + component.Natives.Count
             + " native quads, " + CopiesIn(component.CleanCopies) + " clean copies, " + component.Rays.Count + " light rays, " + component.Falls.Count + " waterfall objects, " + component.Fogs.Count + " fogs, "
             + ((Time.realtimeSinceStartup - started) * 1000f).ToString("0.0") + " ms");
     }
@@ -1824,7 +1831,7 @@ public static class RandomizerDirtyWater {
 
             SyncHolders();
             ReleaseDonor();
-            Randomizer.log("dirty water: " + Root.name + " dressed with " + count + " pieces" + (backdrops > 0 ? ", " + backdrops + " backdrop pools left bare" : ""));
+            Trace(Root.name + " dressed with " + count + " pieces" + (backdrops > 0 ? ", " + backdrops + " backdrop pools left bare" : ""));
         }
 
         // beside the pool's water, but never under the control itself: its scale stretches pieces
