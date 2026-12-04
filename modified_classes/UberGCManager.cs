@@ -99,11 +99,11 @@ public static class UberGCManager {
     [DllImport("kernel32.dll")]
     private static extern IntPtr GetCurrentProcess();
 
-    // private bytes of this 32-bit process; on failure, large, so the sweep still happens
+    // private bytes of this 32-bit process; large on failure or zero (Wine never fills it), so the sweep still happens
     public static float PrivateMb() {
         try {
             ProcessMemoryCounters c;
-            if (GetProcessMemoryInfo(GetCurrentProcess(), out c, (uint)Marshal.SizeOf(typeof(ProcessMemoryCounters)))) {
+            if (GetProcessMemoryInfo(GetCurrentProcess(), out c, (uint)Marshal.SizeOf(typeof(ProcessMemoryCounters))) && c.PrivateUsage != UIntPtr.Zero) {
                 return (float)(c.PrivateUsage.ToUInt64() / 1048576.0);
             }
         } catch (Exception) {
