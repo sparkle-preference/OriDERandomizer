@@ -472,6 +472,7 @@
         "randomizer/RandomizerTitleScreen.cs",
         "randomizer/RandomizerTrackedDataManager.cs",
         "randomizer/RandomizerUI.cs",
+        "randomizer/RandomizerUnityLog.cs",
         "randomizer/RandomizerUnloadScenesAction.cs",
         "randomizer/RandomizerUpdater.cs",
         "randomizer/RandomizerVersionLabel.cs",

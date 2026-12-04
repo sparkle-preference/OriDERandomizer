@@ -288,6 +288,7 @@ public static class Randomizer {
 
     public static void InitializeOnce() {
         Events.Scheduler.OnGameSerializeLoad.Add(OnGameSerializeLoad);
+        RandomizerUnityLog.Initialize();
 
         RandomizerSettings.BackupPreV5Files("RandomizerSettings.txt", "RandomizerRebinding.txt", PlayerInputRebinding.KeyRebindingFile);
         RandomizerSettings.ParseSettings();
@@ -314,6 +315,7 @@ public static class Randomizer {
     }
 
     public static void OnApplicationQuit() {
+        RandomizerUnityLog.OnApplicationQuit();
         FlushLog();
         UnityDragAndDropHook.UninstallHook();
     }
@@ -748,6 +750,8 @@ public static class Randomizer {
 
     private static readonly object logGate = new object();
 
+    private static readonly object flushGate = new object();
+
     public static void log(string message) {
         lock (logGate) {
             pendingLog.Add(DateTime.Now + ": " + message);
@@ -755,21 +759,24 @@ public static class Randomizer {
     }
 
     public static void FlushLog() {
-        string[] lines;
-        lock (logGate) {
-            if (pendingLog.Count == 0) {
-                return;
+        // one writer at a time, in order: Unity's log callback flushes from any thread
+        lock (flushGate) {
+            string[] lines;
+            lock (logGate) {
+                if (pendingLog.Count == 0) {
+                    return;
+                }
+
+                lines = pendingLog.ToArray();
+                pendingLog.Clear();
             }
 
-            lines = pendingLog.ToArray();
-            pendingLog.Clear();
-        }
-
-        try {
-            File.AppendAllText("randomizer.log",
-                string.Join(Environment.NewLine, lines) + Environment.NewLine);
-        } catch (Exception) {
-            // a log line is never worth taking the game down for
+            try {
+                File.AppendAllText("randomizer.log",
+                    string.Join(Environment.NewLine, lines) + Environment.NewLine);
+            } catch (Exception) {
+                // a log line is never worth taking the game down for
+            }
         }
     }
 
