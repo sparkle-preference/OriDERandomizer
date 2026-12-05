@@ -1564,6 +1564,8 @@ public static class Randomizer {
 
     public static void Tick() {
         try {
+            // ahead of the prologue return: the run's clock starts at New Game
+            RandomizerStatsManager.IncTime();
             var old_tick = LastTick;
             LastTick = DateTime.Now.Ticks % 10000000L;
             if (LastTick < old_tick) {
@@ -1588,7 +1590,6 @@ public static class Randomizer {
                     RandomizerStatsManager.StatsTimer--;
                 }
 
-                RandomizerStatsManager.IncTime();
                 FlushLog();
                 if (Scenes.Manager.CurrentScene != null) {
                     var scene = Scenes.Manager.CurrentScene.Scene;

@@ -298,13 +298,28 @@ public static class RandomizerStatsManager {
         }
     }
 
+    // Runs every frame on real elapsed time, so a freeze or a minimized window counts in full.
     public static void IncTime() {
+        IncTime(false);
+    }
+
+    private static void IncTime(bool final) {
+        var now = System.Diagnostics.Stopwatch.GetTimestamp();
+        var elapsed = ClockLast == 0 ? 0 : now - ClockLast;
+        ClockLast = now;
         if (!Active) {
+            ClockCarry = 0;
             return;
         }
 
-        CachedTime++;
-        if (Characters.Sein) {
+        var second = System.Diagnostics.Stopwatch.Frequency;
+        // the last call rounds the leftover fraction to the nearest second
+        ClockCarry += elapsed + (final ? second / 2 : 0);
+        var seconds = (int)(ClockCarry / second);
+        ClockCarry -= seconds * second;
+        CachedTime += seconds;
+        // writes at most once a second
+        if ((seconds > 0 || final) && CachedTime > 0 && Characters.Sein) {
             try {
                 if (WriteFromCache) {
                     WriteFromCache = false;
@@ -749,10 +764,13 @@ public static class RandomizerStatsManager {
         Active = true;
         MenuCache = new Dictionary<int, int>();
         CachedTime = 0;
+        ClockCarry = 0;
+        ClockLast = System.Diagnostics.Stopwatch.GetTimestamp();
         WriteFromCache = false;
     }
 
     public static void Finish() {
+        IncTime(true);
         Active = false;
         WriteStatsFile();
     }
@@ -1123,6 +1141,8 @@ public static class RandomizerStatsManager {
         get { return HasGoalPage ? 4 : 3; }
     }
     public static int CachedTime;
+    private static long ClockLast;
+    private static long ClockCarry;
     public static bool Active;
     public static bool WriteFromCache;
     public static Dictionary<string, int> KeyItemOffsets;
