@@ -75,7 +75,7 @@ public class SeinDamageReciever : CharacterState, IDamageReciever, ISeinReceiver
             damage.SetAmount(0f);
         }
 
-        if (damage.Amount < 100f && Sein.Abilities.GrabWall && RandomizerBonus.EnhancedClimb && (damage.Type == DamageType.Spikes || damage.Type == DamageType.Lava)) {
+        if (damage.Amount < 100f && Sein.PlayerAbilities.Climb.HasAbility && RandomizerBonus.EnhancedClimb &&(damage.Type == DamageType.Spikes || damage.Type == DamageType.Lava)) {
             damage.SetAmount(0f);
         }
 
