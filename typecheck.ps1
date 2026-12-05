@@ -1,25 +1,34 @@
-# Type-checks randomizer/, menu/ and bingo/ with the newest SDK's Roslyn, without dnSpy.
+# Type-checks randomizer/, menu/ and bingo/ with the dnSpy fork's own Roslyn, without a build.
 #
-#   powershell -ExecutionPolicy Bypass -File typecheck.ps1
+#   powershell -ExecutionPolicy Bypass -File typecheck.ps1 [-DnSpy <path>]
 #
 # Errors in typecheck-baseline.txt are expected; -Rebaseline rewrites it, so read them first.
 # The built dll is the reference, so modified_classes/ are seen as of the last build.ps1.
 
-param([switch]$Rebaseline)
+param(
+    [string]$DnSpy = $(if ($env:DNSPY) { $env:DNSPY } else { "E:\dnspy-fork\dnSpy.exe" }),
+    [switch]$Rebaseline
+)
 
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
-$sdks = "C:\Program Files\dotnet\sdk"
-$csc = Get-ChildItem $sdks -Directory -ErrorAction SilentlyContinue |
-    Where-Object { Test-Path (Join-Path $_.FullName "Roslyn\bincore\csc.dll") } |
-    Sort-Object { [version]($_.Name -replace "-.*$", "") } | Select-Object -Last 1 |
-    ForEach-Object { Join-Path $_.FullName "Roslyn\bincore\csc.dll" }
+$roslyn = Join-Path (Split-Path -Parent $DnSpy) "bin"
 $baselineFile = Join-Path $repo "typecheck-baseline.txt"
 
-if (-not $csc) {
-    Write-Host "Roslyn not found under $sdks" -ForegroundColor Red
+if (-not (Test-Path (Join-Path $roslyn "Microsoft.CodeAnalysis.CSharp.dll"))) {
+    Write-Host "dnSpy's Roslyn not found in $roslyn -- pass -DnSpy <path> or set DNSPY." -ForegroundColor Red
     exit 2
 }
+
+# the host needs any SDK from 8 up; it runs on the .NET 10 runtime dnSpy already needs
+$hostOut = Join-Path $env:TEMP "ori-typecheck-host"
+$said = & dotnet build (Join-Path $repo "typecheck\TypecheckHost.csproj") -c Release --artifacts-path $hostOut -nologo -v q 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Building typecheck\TypecheckHost failed:" -ForegroundColor Red
+    Write-Host $said
+    exit 2
+}
+$hostDll = Join-Path $hostOut "bin\TypecheckHost\release\TypecheckHost.dll"
 
 $managed = Join-Path $repo "Managed"
 if (-not (Test-Path (Join-Path $managed "UnityEngine.dll"))) {
@@ -46,17 +55,18 @@ $sources = @("randomizer", "menu", "bingo" | ForEach-Object {
         Where-Object { $_.Name -ne "RandomizerExtensions.cs" } | ForEach-Object { $_.FullName } })
 # internal to the game and named in randomizer/ signatures, so it has to be ours
 $sources += Join-Path $repo "modified_classes\BashAttackGame.cs"
+# internal polyfills: the built dll's copies are invisible from outside it
+$sources += "Index.cs", "NullableAttributes.cs" | ForEach-Object { Join-Path $repo "language_support\$_" }
 
-$cmdArgs = @($csc, "-nologo", "-t:library", "-langversion:latest",
-             "-nowarn:CS0114,CS0108,CS0162,CS0649,CS0169,CS0436",
-             "-out:$env:TEMP\randomizer-typecheck.dll") + $refs + $sources
+$rsp = Join-Path $env:TEMP "ori-typecheck.rsp"
+Set-Content -Path $rsp -Encoding UTF8 -Value ($refs + $sources)
 
 Write-Host "Type-checking $($sources.Count) sources against $($refs.Count) assemblies..."
-$said = & dotnet $cmdArgs 2>&1 | Out-String
+$said = & dotnet $hostDll $roslyn $rsp 2>&1 | Out-String
 $code = $LASTEXITCODE
 $raw = $said -split "`r?`n" | Where-Object { $_ -match "error CS" }
 if ($code -ne 0 -and -not $raw) {
-    Write-Host "csc failed (exit $code) without a compiler error:" -ForegroundColor Red
+    Write-Host "The compiler failed (exit $code) without a compiler error:" -ForegroundColor Red
     Write-Host $said
     exit 2
 }
