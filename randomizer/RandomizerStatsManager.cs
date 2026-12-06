@@ -262,6 +262,8 @@ public static class RandomizerStatsManager {
     // The run's numbers ride to whatever slot loads next (a manual copy of the save is the same run),
     // and the seconds at the title count toward it.
     public static void OnReturnToMenu() {
+        // a New Game left before Ori appeared has no save to stamp; the next slot keeps its own start
+        RtaPending = -1;
         try {
             inc(Reloads, 1);
             MenuCache = new Dictionary<int, int>();
@@ -334,6 +336,11 @@ public static class RandomizerStatsManager {
                 inc(Time, CachedTime);
                 inc(Time + Offsets[CurrentZone()], CachedTime);
                 CachedTime = 0;
+                if (RtaPending >= 0) {
+                    set(RtaStartSeconds, (int)(RtaPending / 1000));
+                    set(RtaStartMillis, (int)(RtaPending % 1000));
+                    RtaPending = -1;
+                }
             } catch (Exception e) {
                 Randomizer.LogError("IncTime: " + e.Message);
             }
@@ -636,7 +643,13 @@ public static class RandomizerStatsManager {
                 break;
             case 1:
                 var ppm_max = get(PPM_max) / 100f;
-                statsPage = "ALIGNLEFTANCHORTOPPADDING_0_2_0_0_PARAMS_16_12_1_\nSaves:					" + get(Saves);
+                statsPage = "ALIGNLEFTANCHORTOPPADDING_0_2_0_0_PARAMS_16_12_1_";
+                var rta = RtaElapsed();
+                if (rta >= 0) {
+                    statsPage += "\nTime (RTA):				" + FormatMillis(rta);
+                }
+
+                statsPage += "\nSaves:					" + get(Saves);
                 statsPage += "\nReloads:					" + get(Reloads);
                 var altrc = get(AltRCount);
                 if (altrc > 0) {
@@ -767,12 +780,54 @@ public static class RandomizerStatsManager {
         ClockCarry = 0;
         ClockLast = System.Diagnostics.Stopwatch.GetTimestamp();
         WriteFromCache = false;
+        RtaPending = RtaNow();
+        RtaFinish = -1;
     }
 
     public static void Finish() {
         IncTime(true);
+        var start = RtaStart();
+        if (Active && start >= 0) {
+            RtaFinish = RtaNow() - start;
+        }
+
         Active = false;
         WriteStatsFile();
+    }
+
+    private static long RtaNow() {
+        return (DateTime.UtcNow - RtaEpoch).Ticks / TimeSpan.TicksPerMillisecond;
+    }
+
+    // ms after RtaEpoch that New Game was pressed, or -1 for a run begun on an older build
+    private static long RtaStart() {
+        if (RtaPending >= 0) {
+            return RtaPending;
+        }
+
+        if (!Characters.Sein) {
+            return -1;
+        }
+
+        var seconds = get(RtaStartSeconds);
+        return seconds > 0 ? seconds * 1000L + get(RtaStartMillis) : -1;
+    }
+
+    // live while the run is going, fixed once it finishes; -1 when there is no start to count from
+    private static long RtaElapsed() {
+        if (!Active) {
+            return RtaFinish;
+        }
+
+        var start = RtaStart();
+        return start < 0 ? -1 : RtaNow() - start;
+    }
+
+    public static string FormatMillis(long ms) {
+        var s = ms / 1000;
+        var h = s / 3600;
+        var m = s / 60 % 60;
+        return (h > 0 ? h + ":" + m.ToString("00") : m.ToString()) + ":" + (s % 60).ToString("00") + "." + (ms % 1000).ToString("000");
     }
 
 
@@ -1118,6 +1173,9 @@ public static class RandomizerStatsManager {
     public static int Drought = 4081;
     public static int Drought_max = 4082;
     public static int Drought_max_end = 4083;
+    // seconds after RtaEpoch (an int holds them until 2088), then the millisecond part
+    public static int RtaStartSeconds = 4084;
+    public static int RtaStartMillis = 4085;
 
     public static int Pickups = 1600;
     public static int LevelUpKills = 1650;
@@ -1143,6 +1201,10 @@ public static class RandomizerStatsManager {
     public static int CachedTime;
     private static long ClockLast;
     private static long ClockCarry;
+    private static readonly DateTime RtaEpoch = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    // New Game's moment, held until Ori's inventory exists to take it
+    private static long RtaPending = -1;
+    private static long RtaFinish = -1;
     public static bool Active;
     public static bool WriteFromCache;
     public static Dictionary<string, int> KeyItemOffsets;

@@ -372,6 +372,8 @@ Enhanced mode -- April Fools :)
 4081 - Time since last pickup
 4082 - Longest drought
 4083 - Longest drought end time
+4084 - RTA start, seconds since 2020-01-01 UTC
+4085 - RTA start, millisecond part
 
 4087 - Warp to Credits Bonus Skill (was 1587)
 4089 - Active Bonus Skill (was 83)
