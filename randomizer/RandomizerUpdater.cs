@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using UnityEngine;
@@ -29,6 +30,8 @@ public class RandomizerUpdater : MonoBehaviour {
         // Unity paths and the sidecar extract: main thread only
         s_dataPath = Application.dataPath;
         s_exeDir = string.IsNullOrEmpty(s_dataPath) ? Environment.CurrentDirectory : Path.GetDirectoryName(s_dataPath);
+        s_steamGame = SteamId("SteamGameId") ?? SteamId("SteamAppId");
+        s_steamApp = SteamId("SteamAppId") ?? s_steamGame;
 
         if (!NativeWebSocket.Load() || !NativeWebSocket.HttpAvailable) {
             Log("updater: sidecar has no http support; update check skipped");
@@ -53,13 +56,20 @@ public class RandomizerUpdater : MonoBehaviour {
         }
     }
 
+    // called before the quit-time log flush
+    public static void ApplyOnQuit() {
+        if (s_applyOnQuit && !s_scriptStarted && Instance != null) {
+            Instance.StartScript(false);
+        }
+    }
+
     // the check can land either side of the title screen being built, so Update adds the entry
     public static void BindMainMenu(CleverMenuItemSelectionManager menu, CleverMenuItemSelectionManager exitScreen) {
         s_mainMenu = menu;
         s_exitScreen = exitScreen;
         s_menuItem = null;
         s_shownStatus = null;
-        s_titleBox = null;
+        s_borrowed.Clear();
         s_okHandler = null;
         s_cancelHandler = null;
     }
@@ -100,6 +110,12 @@ public class RandomizerUpdater : MonoBehaviour {
         }
 
         Busy = true;
+        if (s_applyOnQuit) {
+            // already downloaded: just ask again
+            Instance.m_confirmPending = true;
+            return;
+        }
+
         Status = "Downloading...";
         Run(Instance.UpdateThread);
     }
@@ -184,23 +200,21 @@ public class RandomizerUpdater : MonoBehaviour {
     private void ShowRestartPrompt() {
         if (s_exitScreen == null || s_exitScreen.MenuItems.Count < 2) {
             Log("updater: no quit screen to borrow; restarting directly");
-            SwapAndRestart(m_staged);
+            StartScript(true);
             return;
         }
 
         try {
-            s_titleBox = FindTitle(s_exitScreen);
-            if (s_titleBox != null) {
-                s_savedProvider = s_titleBox.MessageProvider;
-                s_titleBox.SetMessage(new MessageDescriptor("Restart to apply update?"));
-            }
+            Borrow(FindTitle(s_exitScreen), "Restart to apply update?");
+            Borrow(Label(s_exitScreen.MenuItems[0]), "RESTART");
+            Borrow(Label(s_exitScreen.MenuItems[1]), "LATER");
 
-            s_okHandler = delegate { SwapAndRestart(m_staged); };
+            s_okHandler = delegate { StartScript(true); };
             s_exitScreen.MenuItems[0].PressedCallback += s_okHandler;
 
             s_cancelHandler = delegate {
                 RestoreExitScreen();
-                CancelUpdate();
+                Later();
             };
             s_exitScreen.MenuItems[1].PressedCallback += s_cancelHandler;
 
@@ -208,16 +222,28 @@ public class RandomizerUpdater : MonoBehaviour {
         } catch (Exception e) {
             Log($"updater: prompt failed ({e.Message}); restarting directly");
             RestoreExitScreen();
-            SwapAndRestart(m_staged);
+            StartScript(true);
         }
+    }
+
+    private static void Borrow(MessageBox box, string text) {
+        if (box == null) {
+            return;
+        }
+
+        s_borrowed.Add(new KeyValuePair<MessageBox, MessageProvider>(box, box.MessageProvider));
+        box.SetMessage(new MessageDescriptor(text));
     }
 
     // everything borrowed goes back, or the next real quit asks our question and runs our handler
     private static void RestoreExitScreen() {
-        if (s_titleBox != null && s_savedProvider != null) {
-            s_titleBox.SetMessageProvider(s_savedProvider);
+        foreach (var borrowed in s_borrowed) {
+            if (borrowed.Key != null && borrowed.Value != null) {
+                borrowed.Key.SetMessageProvider(borrowed.Value);
+            }
         }
 
+        s_borrowed.Clear();
         if (s_exitScreen != null && s_exitScreen.MenuItems.Count >= 2) {
             if (s_okHandler != null) {
                 s_exitScreen.MenuItems[0].PressedCallback -= s_okHandler;
@@ -228,8 +254,6 @@ public class RandomizerUpdater : MonoBehaviour {
             }
         }
 
-        s_titleBox = null;
-        s_savedProvider = null;
         s_okHandler = null;
         s_cancelHandler = null;
     }
@@ -245,17 +269,16 @@ public class RandomizerUpdater : MonoBehaviour {
         return null;
     }
 
-    private void CancelUpdate() {
-        try {
-            if (File.Exists(m_staged)) {
-                File.Delete(m_staged);
-            }
-        } catch (Exception e) {
-            Log($"updater: could not clear staged download: {e.Message}");
-        }
+    private static MessageBox Label(CleverMenuItem item) {
+        var boxes = item.GetComponentsInChildren<MessageBox>(true);
+        return boxes.Length == 0 ? null : boxes[0];
+    }
 
+    // the download stays staged and is swapped in when the game quits
+    private static void Later() {
+        s_applyOnQuit = true;
         Busy = false;
-        Status = $"UPDATE TO {LatestVersion}";
+        Status = "UPDATE PENDING";
     }
 
     private static void Fail(string reason) {
@@ -264,39 +287,119 @@ public class RandomizerUpdater : MonoBehaviour {
         Busy = false;
     }
 
-    private void SwapAndRestart(string staged) {
-        var script = Path.Combine(Path.GetTempPath(), "orirando_update.bat");
-        File.WriteAllText(script, UpdateScript(staged, ManagedDll, s_exeDir), new UTF8Encoding(false));
+    // main thread only; logs directly, since at quit a queued line is never drained
+    private void StartScript(bool relaunch) {
+        try {
+            var steam = relaunch && s_steamGame != null && !RandomizerUnityLog.UnderWine;
+            var exitLock = Path.Combine(Path.GetTempPath(), "orirando_update.lock");
+            HoldUntilExit(exitLock);
+            var script = Path.Combine(Path.GetTempPath(), "orirando_update.bat");
+            var text = UpdateScript(m_staged, ManagedDll, s_exeDir, exitLock, relaunch, steam ? s_steamGame : null,
+                s_steamApp);
+            File.WriteAllText(script, text, new UTF8Encoding(false));
 
-        var info = new ProcessStartInfo("cmd.exe", $"/c \"{script}\"");
-        info.UseShellExecute = false;
-        info.CreateNoWindow = true;
-        info.WorkingDirectory = s_exeDir;
-        Process.Start(info);
+            if (steam) {
+                // Steam counts its whole job as the game and forbids breakaway; Explorer runs it outside, in a console
+                var shell = new ProcessStartInfo("explorer.exe", $"\"{script}\"");
+                shell.UseShellExecute = false;
+                Process.Start(shell);
+            } else {
+                var info = new ProcessStartInfo("cmd.exe", $"/c \"{script}\"");
+                info.UseShellExecute = false;
+                info.CreateNoWindow = true;
+                info.WorkingDirectory = s_exeDir;
+                Process.Start(info);
+            }
 
-        Log($"updater: staged {staged}, quitting for restart");
-        m_restartPending = true;
+            s_scriptStarted = true;
+            var then = !relaunch ? "swapping on quit" : steam ? "quitting for restart through Steam" : "quitting for restart";
+            Randomizer.log($"updater: staged {m_staged}, {then}");
+        } catch (Exception e) {
+            Randomizer.log($"updater: could not start the swap: {e.Message}");
+        }
+
+        if (relaunch) {
+            m_restartPending = true;
+        }
+    }
+
+    // never closed, so the file is deleted exactly when the process ends; Wine's tasklist ignores /FI
+    private static void HoldUntilExit(string path) {
+        if (s_exitLock != IntPtr.Zero) {
+            return;
+        }
+
+        var handle = CreateFileW(path, GenericWrite, 0, IntPtr.Zero, CreateAlways, TemporaryFile | DeleteOnClose,
+            IntPtr.Zero);
+        if (handle == InvalidHandle) {
+            throw new IOException($"could not create {path} (error {Marshal.GetLastWin32Error()})");
+        }
+
+        s_exitLock = handle;
     }
 
     // UTF-8 without a BOM, read as UTF-8 once chcp has run; a path's % doubles or cmd expands it.
     // del "%~f0" must stay the last line: cmd reads a batch file line by line
-    private static string UpdateScript(string staged, string dll, string dir) {
-        var exe = Path.Combine(dir, "oriDE.exe");
-        return "@chcp 65001 >nul\r\n"
+    private static string UpdateScript(string staged, string dll, string dir, string exitLock, bool relaunch,
+        string steamGame, string steamApp) {
+        var script = new StringBuilder("@chcp 65001 >nul\r\n"
             + "@echo off\r\n"
+            + "echo Updating the randomizer...\r\n"
             + ":wait\r\n"
-            + "tasklist /FI \"IMAGENAME eq oriDE.exe\" | find /I \"oriDE.exe\" >nul\r\n"
-            + "if not errorlevel 1 (\r\n"
+            + $"if exist \"{Bat(exitLock)}\" (\r\n"
             + "  ping -n 2 127.0.0.1 >nul\r\n"
             + "  goto wait\r\n"
             + ")\r\n"
-            + $"move /Y \"{Bat(staged)}\" \"{Bat(dll)}\"\r\n"
-            + $"start \"\" /D \"{Bat(dir)}\" \"{Bat(exe)}\"\r\n"
-            + "del \"%~f0\"\r\n";
+            + $"move /Y \"{Bat(staged)}\" \"{Bat(dll)}\"\r\n");
+
+        if (steamGame != null) {
+            // launch once Steam stops counting the old game as running, or after about 20 s
+            script.Append("set n=0\r\n"
+                + ":steam\r\n"
+                + $"reg query \"HKCU\\Software\\Valve\\Steam\\Apps\\{steamApp}\" /v Running 2>nul | find \"0x1\" >nul\r\n"
+                + "if not errorlevel 1 if %n% lss 20 (\r\n"
+                + "  set /a n+=1\r\n"
+                + "  ping -n 2 127.0.0.1 >nul\r\n"
+                + "  goto steam\r\n"
+                + ")\r\n"
+                + $"start \"\" \"steam://rungameid/{steamGame}\"\r\n");
+        } else if (relaunch) {
+            var exe = Path.Combine(dir, "oriDE.exe");
+            script.Append($"start \"\" /D \"{Bat(dir)}\" \"{Bat(exe)}\"{LaunchArgs()}\r\n");
+        }
+
+        return script.Append("del \"%~f0\"\r\n").ToString();
+    }
+
+    // a direct restart keeps the launch flags, e.g. -popupwindow
+    private static string LaunchArgs() {
+        var args = Environment.GetCommandLineArgs();
+        var line = new StringBuilder();
+        for (var i = 1; i < args.Length; i++) {
+            line.Append($" \"{Bat(args[i])}\"");
+        }
+
+        return line.ToString();
     }
 
     private static string Bat(string path) {
         return path.Replace("%", "%%");
+    }
+
+    // digits only: the ids are written into the script
+    private static string SteamId(string name) {
+        var value = Environment.GetEnvironmentVariable(name);
+        if (string.IsNullOrEmpty(value) || value == "0") {
+            return null;
+        }
+
+        foreach (var c in value) {
+            if (c < '0' || c > '9') {
+                return null;
+            }
+        }
+
+        return value;
     }
 
     // "4.2.15" is newer than "4.2.14"; anything unparseable is not
@@ -374,13 +477,23 @@ public class RandomizerUpdater : MonoBehaviour {
 
     private static string s_exeDir;
 
+    // null unless Steam launched the game
+    private static string s_steamGame;
+
+    private static string s_steamApp;
+
+    private static bool s_applyOnQuit;
+
+    private static bool s_scriptStarted;
+
+    private static IntPtr s_exitLock;
+
     private static CleverMenuItemSelectionManager s_mainMenu;
 
     private static CleverMenuItemSelectionManager s_exitScreen;
 
-    private static MessageBox s_titleBox;
-
-    private static MessageProvider s_savedProvider;
+    private static readonly List<KeyValuePair<MessageBox, MessageProvider>> s_borrowed =
+        new List<KeyValuePair<MessageBox, MessageProvider>>();
 
     private static Action s_okHandler;
 
@@ -395,4 +508,18 @@ public class RandomizerUpdater : MonoBehaviour {
     private volatile bool m_confirmPending;
 
     private string m_staged;
+
+    private const uint GenericWrite = 0x40000000;
+
+    private const uint CreateAlways = 2;
+
+    private const uint TemporaryFile = 0x100;
+
+    private const uint DeleteOnClose = 0x04000000;
+
+    private static readonly IntPtr InvalidHandle = new IntPtr(-1);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateFileW(string path, uint access, uint share, IntPtr security, uint disposition,
+        uint flags, IntPtr template);
 }

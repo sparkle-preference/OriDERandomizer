@@ -316,6 +316,7 @@ public static class Randomizer {
 
     public static void OnApplicationQuit() {
         RandomizerUnityLog.OnApplicationQuit();
+        RandomizerUpdater.ApplyOnQuit();
         FlushLog();
         UnityDragAndDropHook.UninstallHook();
     }

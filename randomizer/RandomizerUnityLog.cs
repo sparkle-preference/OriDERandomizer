@@ -25,6 +25,8 @@ public static class RandomizerUnityLog {
     private static bool full;
     private static int mark;
 
+    public static bool UnderWine { get; private set; }
+
     public static void Initialize() {
         if (started) {
             return;
@@ -242,6 +244,7 @@ public static class RandomizerUnityLog {
                 return;
             }
 
+            UnderWine = true;
             var version = (VersionFn)Marshal.GetDelegateForFunctionPointer(fn, typeof(VersionFn));
             Randomizer.log("wine: running under Wine " + Marshal.PtrToStringAnsi(version()));
         } catch (Exception e) {
