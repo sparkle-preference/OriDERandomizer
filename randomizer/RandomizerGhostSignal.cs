@@ -204,6 +204,12 @@ public static class RandomizerGhostSignal {
             return;
         }
 
+        // our offer has not gone out yet, so this answers one we have since dropped
+        if (type == "answer" && link.Offering && !link.Sent) {
+            Log("answer from " + from + " is for an earlier offer, dropped");
+            return;
+        }
+
         link.OtherClips = clips != Clips;
         if (NativeWebSocket.RtcSetRemote(link.Handle, type, sdp) < 0) {
             Log(type + " from " + from + " rejected, " +

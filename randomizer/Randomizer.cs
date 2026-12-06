@@ -822,6 +822,7 @@ public static class Randomizer {
         RandomizerTempResourceUI.EnsureRows();
         Tick();
         RandomizerSyncManager.Announce();
+        RandomizerSyncManager.ReadSuspended();
 
         if (GameStateMachine.Instance?.CurrentState == GameStateMachine.State.Prologue) {
             RandomizerHints.TryShowPrologueHint();

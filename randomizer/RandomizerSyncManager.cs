@@ -221,6 +221,26 @@ public static class RandomizerSyncManager {
         }
     }
 
+    // Update stops while Ori is suspended (a pause, the map, any menu); a ghost handshake cannot wait that long.
+    public static void ReadSuspended() {
+        if (!Randomizer.Sync || PracticeController.InPracticeSave || !Characters.Sein || !Characters.Sein.IsSuspended) {
+            return;
+        }
+
+        try {
+            RandomizerGhostSignal.Apply();
+            string frame;
+            while (WsOpen && (frame = NativeWebSocket.GetPendingMessage()) != null) {
+                // a tick would grant into the menu; the next one carries the same state
+                if (!frame.StartsWith("tick:")) {
+                    ProcessFrame(frame);
+                }
+            }
+        } catch (Exception e) {
+            Randomizer.log("RSM.ReadSuspended: " + e.Message);
+        }
+    }
+
     // Nothing reads the socket before Ori exists, so a lobby waiting at the title drains it.
     public static void PumpTitle() {
         try {
