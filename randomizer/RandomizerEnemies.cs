@@ -201,7 +201,9 @@ public static class RandomizerEnemies {
             KeepStomp(settings, savedSettings);
         }
 
-        KeepTurn(settings, target.GetType().GetField("Settings")?.GetValue(target));
+        var spotSettings = target.GetType().GetField("Settings")?.GetValue(target);
+        KeepSpot(settings, spotSettings, "CanTurnAround", true);
+        KeepSpot(settings, spotSettings, "Perched", false);
 
         var t = maker.transform;
         var pose = new[] { t.position, t.eulerAngles, t.localScale };
@@ -255,6 +257,11 @@ public static class RandomizerEnemies {
             walker.gameObject.AddComponent<RandomizerEnemyGrip>().Walker = walker;
         }
 
+        // a borrowed spot has only the enemy stoppers its own kind needed
+        if (walker != null && variant.Kind != ownKind) {
+            RandomizerLedges.Watch(walker, target.transform.position, guidKey);
+        }
+
         if (variant.Kind.Clings && maker != target) {
             Settle(entity);
         }
@@ -273,6 +280,12 @@ public static class RandomizerEnemies {
             var lure = entity.gameObject.AddComponent<RandomizerSharkLure>();
             lure.Shark = shark;
             lure.Spot = target.transform.position;
+            lure.Floor = RandomizerLedges.Scan(target.transform.position);
+        }
+
+        // his cliff's scream zones go with whatever stands there; a frog reads them itself
+        if (maker != target) {
+            RandomizerScream.Watch(entity, spotSettings);
         }
 
         var kamikaze = entity as KamikazeSootEnemy;
@@ -590,6 +603,11 @@ public static class RandomizerEnemies {
             entity.gameObject.AddComponent<RandomizerWaterBorn>();
         }
 
+        var walker = entity as GroundEnemy;
+        if (walker != null) {
+            RandomizerLedges.Watch(walker, at, null);
+        }
+
         entity.gameObject.AddComponent<RandomizerReleased>().Variant = index;
         RandomizerPokeballWarp.Begin(entity, false, false);
         return entity;
@@ -770,15 +788,15 @@ public static class RandomizerEnemies {
         }
     }
 
-    // a worm turns as its spot's worm did, and always at a spot that never held one: a fixed facing belongs to the spot
-    private static void KeepTurn(object settings, object spot) {
-        var field = settings.GetType().GetField("CanTurnAround");
+    // a worm's turning and a bird's perch belong to the spot; a spot that never held one gets the fallback
+    private static void KeepSpot(object settings, object spot, string name, bool fallback) {
+        var field = settings.GetType().GetField(name);
         if (field == null) {
             return;
         }
 
-        var spotField = spot == null ? null : spot.GetType().GetField("CanTurnAround");
-        field.SetValue(settings, spotField == null || (bool)spotField.GetValue(spot));
+        var spotField = spot == null ? null : spot.GetType().GetField(name);
+        field.SetValue(settings, spotField == null ? fallback : (bool)spotField.GetValue(spot));
     }
 
     // exp is the spot's own enemy's, give or take a fifth
@@ -926,7 +944,7 @@ public static class RandomizerEnemies {
     }
 
     // the level only: enemies, shots and Ori don't count as ground
-    private static bool LevelHit(Vector3 origin, Vector3 direction, float reach, out RaycastHit hit) {
+    public static bool LevelHit(Vector3 origin, Vector3 direction, float reach, out RaycastHit hit) {
         hit = default(RaycastHit);
         var best = float.MaxValue;
         foreach (var candidate in Physics.RaycastAll(origin, direction, reach, ~0, QueryTriggerInteraction.Ignore)) {
@@ -1305,13 +1323,20 @@ public class RandomizerPokeballWarp : MonoBehaviour {
     }
 }
 
-// JumpShootSharkZone for a shark on dry land: it emerges under Ori when he stands on the floor near its spot.
+// JumpShootSharkZone for a shark on dry land: it emerges under Ori on its own floor, no higher than the room allows.
 public class RandomizerSharkLure : MonoBehaviour {
     public JumpShootShark Shark;
     public Vector3 Spot;
+    public RandomizerLedges.Platform Floor;
     public static float Reach = 14.3f;
-    public static float Level = 3f;
     public static float Probe = 4f;
+    // how far the ground under Ori may sit from the shark's floor there
+    public static float Level = 1f;
+    // the shark's body above its pivot, and the least room it surfaces into
+    public static float Top = 2.5f;
+    public static float MinRoom = 5f;
+
+    private float m_jump = -1f;
 
     public void FixedUpdate() {
         var sein = Characters.Sein;
@@ -1320,31 +1345,355 @@ public class RandomizerSharkLure : MonoBehaviour {
             return;
         }
 
-        if (sein == null || !sein.IsOnGround || Mathf.Abs(sein.Position.x - Spot.x) > Reach || Mathf.Abs(sein.Position.y - Spot.y) > Level) {
+        if (m_jump < 0f) {
+            m_jump = Shark.Settings.JumpHeight;
+        }
+
+        RaycastHit ground, ceiling;
+        if (sein == null || !sein.IsOnGround || Floor == null || Mathf.Abs(sein.Position.x - Spot.x) > Reach || !Floor.Spans(sein.Position.x)
+            || Shark.Controller.StateMachine.CurrentState != Shark.State.Hidden
+            || !RandomizerEnemies.LevelHit(sein.Position + Vector3.up, Vector3.down, Probe, out ground) || Mathf.Abs(ground.point.y - Floor.FloorAt(sein.Position.x)) > Level) {
             return;
         }
 
+        var room = RandomizerEnemies.LevelHit(sein.Position, Vector3.up, m_jump + Top, out ceiling) ? ceiling.distance : m_jump + Top;
+        if (room < MinRoom) {
+            return;
+        }
+
+        Shark.Settings.JumpHeight = Mathf.Min(m_jump, room - Top);
         Shark.SetEmergeLocation(sein.Position);
         // the emerge burst lies on the ground it comes out of
         var burst = Shark.EmergePrefab;
         if (burst != null) {
             burst.UseRotation = true;
-            burst.transform.rotation = Quaternion.FromToRotation(Vector3.up, GroundNormal(sein));
+            burst.transform.rotation = Quaternion.FromToRotation(Vector3.up, ground.normal);
+        }
+    }
+}
+
+// The floor a walker stands on, followed both ways until it drops away, turns to spikes, lava or water, or meets a wall.
+// Drop and hazard ends get enemy stoppers, a rolled rhino gets the floor as its zone, and a fronkey lands short of them.
+public class RandomizerLedges : MonoBehaviour {
+    public enum End { Wall, Drop, Hazard, Reach }
+
+    public class Platform {
+        public float Left, Right, Low, High;
+        public End LeftEnd, RightEnd;
+        public bool OnHazard;
+        public readonly List<Vector2> Points = new List<Vector2>();
+
+        public bool LeftEdge {
+            get { return LeftEnd == End.Drop || LeftEnd == End.Hazard; }
+        }
+
+        public bool RightEdge {
+            get { return RightEnd == End.Drop || RightEnd == End.Hazard; }
+        }
+
+        public bool Spans(float x) {
+            return x >= Left && x <= Right;
+        }
+
+        public bool Holds(Vector3 position) {
+            return position.x >= Left - 1f && position.x <= Right + 1f && position.y >= Low - 1.5f && position.y <= High + 5f;
+        }
+
+        // the floor's height at x, from the nearest point scanned
+        public float FloorAt(float x) {
+            var best = Points[0];
+            foreach (var point in Points) {
+                if (Mathf.Abs(point.x - x) < Mathf.Abs(best.x - x)) {
+                    best = point;
+                }
+            }
+
+            return best.y;
         }
     }
 
-    // the surface under Ori by a ray past his own collider, straight up when nothing is there
-    private static Vector3 GroundNormal(SeinCharacter sein) {
-        var best = Vector3.up;
-        var nearest = float.MaxValue;
-        foreach (var hit in Physics.RaycastAll(sein.Position + Vector3.up, Vector3.down, Probe, ~0, QueryTriggerInteraction.Ignore)) {
-            if (hit.distance < nearest && !hit.collider.transform.IsChildOf(sein.transform)) {
-                nearest = hit.distance;
-                best = hit.normal;
+    public GroundEnemy Walker;
+    public Platform Floor;
+
+    public static float Step = 0.5f;
+    public static float Reach = 40f;
+    public static float StepUp = 1.2f;
+    public static float StepDown = 2.5f;
+    // a stopper starts this far inside a walker's half width from the end it guards
+    public static float Margin = 1f;
+    // a rhino's zone stops this short of a drop or hazard, for the slide after it brakes, and reaches this high
+    public static float RhinoBrake = 5f;
+    public static float ZoneHeight = 6f;
+
+    private static readonly Dictionary<string, Transform> s_zones = new Dictionary<string, Transform>();
+
+    private float m_half;
+    private float m_retry;
+    private string m_key;
+
+    // guid: the placeholder whose rhino zone is reused across respawns, or null
+    public static void Watch(GroundEnemy walker, Vector3 spot, string guid) {
+        var ledges = walker.gameObject.AddComponent<RandomizerLedges>();
+        ledges.Walker = walker;
+        ledges.m_key = guid;
+        ledges.m_half = HalfWidth(walker);
+        if (walker.PlatformMovement == null || walker.PlatformMovement.GravityAngle == 0f) {
+            ledges.Take(Scan(spot));
+        }
+
+        // the bare rhino out of a broken shell keeps to the same floor
+        var armoured = walker as ArmouredRammingEnemy;
+        if (armoured != null) {
+            armoured.OnReplacedAction += bare => {
+                var rhino = bare as GroundEnemy;
+                if (rhino != null) {
+                    Watch(rhino, rhino.transform.position, guid);
+                }
+            };
+        }
+    }
+
+    public static Platform Scan(Vector3 from) {
+        RaycastHit hit;
+        if (!RandomizerEnemies.LevelHit(from + Vector3.up * 0.5f, Vector3.down, StepUp + StepDown + 2f, out hit)) {
+            return null;
+        }
+
+        var floor = new Platform { Low = hit.point.y, High = hit.point.y, OnHazard = Hazard(hit.point + Vector3.up * StepUp, Vector3.down, StepUp + 0.3f) };
+        floor.Points.Add(hit.point);
+        for (var dir = -1; dir <= 1; dir += 2) {
+            var at = (Vector2)hit.point;
+            var end = End.Reach;
+            var side = new Vector3(dir, 0f, 0f);
+            for (var gone = Step; gone <= Reach; gone += Step) {
+                var body = new Vector3(at.x, at.y + 1f);
+                RaycastHit wall, below;
+                if (Hazard(body, side, Step)) {
+                    end = End.Hazard;
+                    break;
+                }
+
+                if (RandomizerEnemies.LevelHit(body, side, Step, out wall)) {
+                    end = End.Wall;
+                    break;
+                }
+
+                var top = new Vector3(at.x + dir * Step, at.y + StepUp);
+                if (!RandomizerEnemies.LevelHit(top, Vector3.down, StepUp + StepDown, out below)) {
+                    end = End.Drop;
+                    break;
+                }
+
+                if (Hazard(top, Vector3.down, below.distance + 0.3f) || WaterZone.PositionInWater(below.point + Vector3.up * 0.5f)) {
+                    end = End.Hazard;
+                    break;
+                }
+
+                at = below.point;
+                floor.Points.Add(at);
+                floor.Low = Mathf.Min(floor.Low, at.y);
+                floor.High = Mathf.Max(floor.High, at.y);
+            }
+
+            if (dir < 0) {
+                floor.Left = at.x;
+                floor.LeftEnd = end;
+            } else {
+                floor.Right = at.x;
+                floor.RightEnd = end;
             }
         }
 
-        return best;
+        return floor;
+    }
+
+    // harness: the floor under a point, as the static check records it
+    public static string Survey(float x, float y) {
+        var floor = Scan(new Vector3(x, y));
+        return floor == null ? "none" : string.Format(CultureInfo.InvariantCulture, "{0:0.0} {1} {2:0.0} {3} {4:0.0} {5:0.0}{6}",
+            floor.Left, floor.LeftEnd, floor.Right, floor.RightEnd, floor.Low, floor.High, floor.OnHazard ? " OnHazard" : "");
+    }
+
+    // a fronkey's jump at Ori lands short of a drop or hazard at either end of its floor
+    public static float Landing(GroundEnemy walker, float speedX, float airtime) {
+        var ledges = walker.GetComponent<RandomizerLedges>();
+        var floor = ledges == null ? null : ledges.Floor;
+        if (floor == null || airtime <= 0f || walker.PlatformMovement.GravityAngle != 0f || !floor.Holds(walker.Position)) {
+            return speedX;
+        }
+
+        var x = walker.Position.x;
+        var lo = floor.LeftEdge ? Mathf.Min(floor.Left + ledges.m_half, x) : float.MinValue;
+        var hi = floor.RightEdge ? Mathf.Max(floor.Right - ledges.m_half, x) : float.MaxValue;
+        return (Mathf.Clamp(x + speedX * airtime, lo, hi) - x) / airtime;
+    }
+
+    public void FixedUpdate() {
+        if (Walker == null) {
+            Destroy(this);
+            return;
+        }
+
+        var move = Walker.PlatformMovement;
+        if (move != null && move.GravityAngle != 0f) {
+            return;
+        }
+
+        if (Floor != null && Floor.Holds(Walker.Position)) {
+            Guard();
+            return;
+        }
+
+        // landed somewhere new: thrown, knocked, or let go of a ceiling
+        if (Time.time >= m_retry && Grounded()) {
+            Take(Scan(Walker.Position));
+            m_retry = Floor == null ? Time.time + 1f : 0f;
+        }
+    }
+
+    // a rhino has no stopper sense: its own run or retreat ends at a drop or hazard, though a bash still knocks it off
+    private void Guard() {
+        var rhino = Walker as RammingEnemy;
+        if (rhino == null) {
+            return;
+        }
+
+        var state = rhino.Controller.StateMachine.CurrentState;
+        if (state != rhino.State.Running && state != rhino.State.Braking && state != rhino.State.Retreat && state != rhino.State.RetreatBraking) {
+            return;
+        }
+
+        var speed = rhino.PlatformMovement.LocalSpeedX;
+        var x = rhino.Position.x;
+        if ((speed > 0f && Floor.RightEdge && x > Floor.Right - m_half - Margin) || (speed < 0f && Floor.LeftEdge && x < Floor.Left + m_half + Margin)) {
+            rhino.PlatformMovement.LocalSpeedX = 0f;
+            rhino.Controller.StateMachine.ChangeState(rhino.State.Idle);
+        }
+    }
+
+    private bool Grounded() {
+        var kamikaze = Walker as KamikazeSootEnemy;
+        return kamikaze != null ? kamikaze.RollingMovement.IsOnGround : Walker.PlatformMovement != null && Walker.PlatformMovement.IsOnGround;
+    }
+
+    private void Take(Platform floor) {
+        Floor = floor;
+        if (floor == null) {
+            return;
+        }
+
+        var parent = Walker.transform.parent;
+        if (floor.LeftEdge) {
+            Stop(floor.Left, floor.FloorAt(floor.Left), -1, parent);
+        }
+
+        if (floor.RightEdge) {
+            Stop(floor.Right, floor.FloorAt(floor.Right), 1, parent);
+        }
+
+        var rhino = Walker as RammingEnemy;
+        if (rhino != null) {
+            rhino.Zones = new[] { Zone(floor, Walker.Position.x, parent) };
+        }
+    }
+
+    // an enemy stopper over the last stretch before an end, unless one (vanilla's or an earlier one) is there already
+    private void Stop(float x, float y, int dir, Transform parent) {
+        var width = m_half + Margin + 1f;
+        if (EnemyStopper.InsideEnemyStopper(new Vector3(x - dir * (m_half + Margin), y + 1f))) {
+            return;
+        }
+
+        var go = new GameObject("randomizerEnemyStopper");
+        go.transform.position = new Vector3(x + dir * (1f - width / 2f), y + 1.5f);
+        go.transform.localScale = new Vector3(width, 5f, 1f);
+        go.transform.SetParent(parent, true);
+        go.AddComponent<EnemyStopper>();
+    }
+
+    private Transform Zone(Platform floor, float x, Transform parent) {
+        var left = Mathf.Min(floor.LeftEdge ? floor.Left + RhinoBrake : floor.Left, x - 0.5f);
+        var right = Mathf.Max(floor.RightEdge ? floor.Right - RhinoBrake : floor.Right, x + 0.5f);
+        Transform zone;
+        if (m_key == null || !s_zones.TryGetValue(m_key, out zone) || zone == null) {
+            zone = new GameObject("randomizerRhinoZone").transform;
+            if (m_key != null) {
+                s_zones[m_key] = zone;
+            }
+        }
+
+        zone.SetParent(null, true);
+        zone.position = new Vector3((left + right) / 2f, (floor.Low - 1f + floor.High + ZoneHeight) / 2f);
+        zone.localScale = new Vector3(right - left, floor.High + ZoneHeight - floor.Low + 1f, 1f);
+        zone.SetParent(parent, true);
+        return zone;
+    }
+
+    // spikes or lava along a ray, triggers included: what kills a walker that steps there
+    private static bool Hazard(Vector3 origin, Vector3 direction, float reach) {
+        foreach (var hit in Physics.RaycastAll(origin, direction, reach, ~0, QueryTriggerInteraction.Collide)) {
+            var dealer = hit.collider.GetComponentInParent<DamageDealer>();
+            if (dealer != null && dealer.Activated && !dealer.PlayerOnly && (dealer.DamageType == DamageType.Spikes || dealer.DamageType == DamageType.Lava)
+                && dealer.GetComponentInParent<Entity>() == null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static float HalfWidth(GroundEnemy walker) {
+        var half = 0.5f;
+        foreach (var collider in walker.GetComponentsInChildren<Collider>()) {
+            if (!collider.isTrigger) {
+                half = Mathf.Max(half, collider.bounds.extents.x);
+            }
+        }
+
+        return Mathf.Min(half, 3f);
+    }
+}
+
+// Wilhelm's scream for whatever stands on his cliff in his place: falling into his zones screams once, as he does
+public class RandomizerScream : MonoBehaviour {
+    public Transform[] Zones;
+    public ActionMethod Action;
+
+    private bool m_screamed;
+
+    public static void Watch(Entity entity, object spot) {
+        var zones = spot == null ? null : spot.GetType().GetField("ActionZones")?.GetValue(spot) as Transform[];
+        var action = spot == null ? null : spot.GetType().GetField("EnterZoneAction")?.GetValue(spot) as ActionMethod;
+        if (zones == null || zones.Length == 0 || action == null) {
+            return;
+        }
+
+        var scream = entity.gameObject.AddComponent<RandomizerScream>();
+        scream.Zones = zones;
+        scream.Action = action;
+    }
+
+    public void FixedUpdate() {
+        if (m_screamed) {
+            return;
+        }
+
+        foreach (var zone in Zones) {
+            if (zone == null) {
+                continue;
+            }
+
+            var rect = default(Rect);
+            rect.width = zone.lossyScale.x;
+            rect.height = zone.lossyScale.y;
+            rect.center = zone.position;
+            if (rect.Contains(transform.position)) {
+                m_screamed = true;
+                BingoController.OnScream();
+                Action.Perform(null);
+                return;
+            }
+        }
     }
 }
 

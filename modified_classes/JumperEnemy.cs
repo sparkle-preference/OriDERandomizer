@@ -116,6 +116,7 @@ public class JumperEnemy : GroundEnemy {
             m_shouldStomp = Mathf.Abs(toPlayer.x) < Settings.StompAttackDistance;
         }
 
+        localSpeed.x = RandomizerLedges.Landing(this, localSpeed.x, num);
         var vector = new Vector3(localSpeed.x * num * 0.5f, Settings.JumpHeight);
         var flag = Mathf.Sign(localSpeed.x) != FaceLeftSign;
         var reach = PlatformMovement.GravityAngle != 0f ? (Vector3)PlatformMovement.LocalToWorld(vector) : vector;
