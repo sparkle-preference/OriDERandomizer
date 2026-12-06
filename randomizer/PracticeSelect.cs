@@ -831,7 +831,7 @@ public static class PracticeSelect {
     private static Action<int> chose;
 
     // the difficulty screen with our own rows; rows past ours leave the menu so navigation skips them
-    private static bool Prompt(SaveSlotsUI screen, string[] rows, Action<int> pressed) {
+    public static bool Prompt(SaveSlotsUI screen, string[] rows, Action<int> pressed) {
         var manager = screen.ShowPrompt();
         if (manager == null) {
             return false;

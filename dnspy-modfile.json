@@ -442,6 +442,7 @@
         "randomizer/RandomizerLoadRuntimeSceneAction.cs",
         "randomizer/RandomizerLoadSceneAtPositionAction.cs",
         "randomizer/RandomizerLocationData.cs",
+        "randomizer/RandomizerLobby.cs",
         "randomizer/RandomizerLocationManager.cs",
         "randomizer/RandomizerMapAssets.cs",
         "randomizer/RandomizerMapLayers.cs",

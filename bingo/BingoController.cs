@@ -1544,14 +1544,17 @@ public static class BingoController {
         }
 
         var json = GetJson();
+        // the board's clock starts at the first reporter's New Game
+        var rta = RandomizerStatsManager.RtaSinceStart();
+        var tail = "&version=" + Randomizer.VERSION + (rta >= 0 ? "&rta=" + rta : "");
         // ws when open (acked by bingoack); EscapeDataString throws past ~32k, so an outlier goes http
         if (RandomizerSyncManager.WsOpen && !WsUnsupported && json.Length < 30000) {
-            NativeWebSocket.SendText("bingo:bingoData=" + Uri.EscapeDataString(json) + "&version=" + Randomizer.VERSION);
+            NativeWebSocket.SendText("bingo:bingoData=" + Uri.EscapeDataString(json) + tail);
             UpdateTimer = 15;
         } else if (RandomizerSyncManager.HttpLaneOpen) {
             if (updateHandle == 0) {
                 updateHandle = NativeWebSocket.HttpBegin("POST", UpdateUrl,
-                    "bingoData=" + RandomizerSyncManager.EscapeLong(json) + "&version=" + Randomizer.VERSION,
+                    "bingoData=" + RandomizerSyncManager.EscapeLong(json) + tail,
                     RandomizerSyncManager.FormType);
                 UpdateTimer = updateHandle == 0 ? 3 : 15;
             } else {

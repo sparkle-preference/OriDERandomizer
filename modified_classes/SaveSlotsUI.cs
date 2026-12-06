@@ -167,6 +167,7 @@ public class SaveSlotsUI : MonoBehaviour, ISuspendable {
         }
 
         PracticeSelect.Hidden(this);
+        RandomizerLobby.Leave();
     }
 
     public void Awake() {
@@ -529,6 +530,14 @@ public class SaveSlotsUI : MonoBehaviour, ISuspendable {
         DifficultyController.Instance.SetDifficulty(difficulty);
         InstantiateUtility.Destroy(m_difficultyScreen, 2f);
         m_difficultyScreen = null;
+        if (RandomizerLobby.Begin(this)) {
+            return;
+        }
+
+        StartNewGame();
+    }
+
+    public void StartNewGame() {
         EmptySaveSlotPressedAction.Perform(null);
         Active = false;
     }
@@ -542,6 +551,7 @@ public class SaveSlotsUI : MonoBehaviour, ISuspendable {
         }
 
         PracticeSelect.PromptCancelled();
+        RandomizerLobby.Leave();
     }
 
     // The difficulty screen borrowed as a small prompt over the card, for practice to put its

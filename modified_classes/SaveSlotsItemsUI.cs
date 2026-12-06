@@ -80,6 +80,7 @@ public class SaveSlotsItemsUI : MonoBehaviour {
         Items[index].SaveSlotIndex = slot;
         Items[index].Apply();
         PracticeSelect.Decorate(Items[index], index);
+        RandomizerLobby.Decorate(Items[index]);
     }
 
     public void UpdateScroll() {

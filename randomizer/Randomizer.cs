@@ -29,6 +29,7 @@ public static class Randomizer {
             Returning = false;
             Sync = false;
             SyncId = "";
+            MPWait = false;
             ForceMaps = false;
             SyncMode = 4;
             RandomizerChaosManager.initialize();
@@ -807,6 +808,7 @@ public static class Randomizer {
         PracticeEditor.Update();
 
         PracticeSelect.Tick();
+        RandomizerLobby.Tick();
         PracticeServer.Tick();
         RandomizerBoxes.Update();
         RandomizerPreloader.Tick();
@@ -1786,6 +1788,8 @@ public static class Randomizer {
                 SyncMode = syncMode;
             } else if (flag == "bingo") {
                 doBingo = true;
+            } else if (flag == "mpwait") {
+                MPWait = true;
             } else if (flag == "noextraexp") {
                 IgnoreEnemyExp = true;
             } else if (flag == "0xp") {
@@ -2213,6 +2217,9 @@ public static class Randomizer {
     public static int WinMessageStableFrames;
     public static Color MessageBgColor;
     public static bool Sync;
+
+    // New Game waits for the server to start every player together
+    public static bool MPWait;
     public static string SyncId;
     public static int SyncMode;
     public static bool ForceMaps;

@@ -813,6 +813,12 @@ public static class RandomizerStatsManager {
         return seconds > 0 ? seconds * 1000L + get(RtaStartMillis) : -1;
     }
 
+    // ms since New Game, finished or not; -1 when there is no start to count from
+    public static long RtaSinceStart() {
+        var start = RtaStart();
+        return start < 0 ? -1 : RtaNow() - start;
+    }
+
     // live while the run is going, fixed once it finishes; -1 when there is no start to count from
     private static long RtaElapsed() {
         if (!Active) {

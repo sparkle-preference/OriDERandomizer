@@ -221,6 +221,32 @@ public static class RandomizerSyncManager {
         }
     }
 
+    // Nothing reads the socket before Ori exists, so a lobby waiting at the title drains it.
+    public static void PumpTitle() {
+        try {
+            string frame;
+            while (WsOpen && (frame = NativeWebSocket.GetPendingMessage()) != null) {
+                ProcessFrame(frame);
+            }
+        } catch (Exception e) {
+            Randomizer.log("RSM.PumpTitle: " + e.Message);
+        }
+    }
+
+    public static bool SendReady(bool ready) {
+        if (!WsOpen) {
+            return false;
+        }
+
+        NativeWebSocket.SendText(ready ? "ready:1" : "ready:0");
+        return true;
+    }
+
+    public static int WsOpens => NativeWebSocket.Loaded ? NativeWebSocket.GetOpenCount() : 0;
+
+    // the native side never loaded: no netcode this session
+    public static bool Dead => wsDead;
+
     // Update's gate is shut: ghosts leave, a non-sync seed stops the socket, practice drops frames
     public static void Idle() {
         try {
@@ -461,6 +487,8 @@ public static class RandomizerSyncManager {
                 BingoController.OnBingoAck(frame.Substring(sep + 1));
             } else if (kind == "goals" && sep >= 0) {
                 BingoController.LoadGoals(frame.Substring(sep + 1));
+            } else if (kind == "wait" && sep >= 0) {
+                RandomizerLobby.OnWait(frame.Substring(sep + 1));
             } else if (kind == "ghosts" && sep >= 0) {
                 RandomizerGhostSignal.OnRoster(frame.Substring(sep + 1));
             } else if (kind == "ghost" && sep >= 0) {
@@ -487,6 +515,8 @@ public static class RandomizerSyncManager {
                     BingoController.OnGoalsErr(what);
                 } else if (what.StartsWith("bingo")) {
                     BingoController.OnBingoErr();
+                } else if (what.StartsWith("ready")) {
+                    RandomizerLobby.OnUnsupported();
                 }
 
                 if (what == "tick:412") {
