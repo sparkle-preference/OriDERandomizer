@@ -323,7 +323,7 @@ public class RandomizerUpdater : MonoBehaviour {
         }
     }
 
-    // never closed, so the file is deleted exactly when the process ends; Wine's tasklist ignores /FI
+    // never closed, so the file is deleted exactly when the process ends
     private static void HoldUntilExit(string path) {
         if (s_exitLock != IntPtr.Zero) {
             return;
