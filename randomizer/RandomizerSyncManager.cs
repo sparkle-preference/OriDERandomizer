@@ -244,6 +244,11 @@ public static class RandomizerSyncManager {
     // Nothing reads the socket before Ori exists, so a lobby waiting at the title drains it.
     public static void PumpTitle() {
         try {
+            // Update's load retry needs Ori
+            if (!wsDead && wsUrl != null && wsStartedUrl == null && Time.realtimeSinceStartup >= wsNextTry) {
+                StartWebsocket(wsUrl);
+            }
+
             string frame;
             while (WsOpen && (frame = NativeWebSocket.GetPendingMessage()) != null) {
                 ProcessFrame(frame);

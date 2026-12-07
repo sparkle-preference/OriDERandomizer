@@ -25,7 +25,7 @@ public static class RandomizerLobby {
             return false;
         }
 
-        if (!PracticeSelect.Prompt(screen, new[] { "CANCEL" }, Cancelled)) {
+        if (!PracticeSelect.Prompt(screen, new[] { "CANCEL" }, Canceled)) {
             return false;
         }
 
@@ -57,6 +57,17 @@ public static class RandomizerLobby {
         RandomizerSyncManager.PumpTitle();
         if (!Waiting) {
             return;
+        }
+
+        // the native side gave up: nothing could ever start us
+        if (RandomizerSyncManager.Dead) {
+            Go(screen);
+            return;
+        }
+
+        // a dropped socket calls the start off on the server; the reconnect's ready asks again
+        if (!RandomizerSyncManager.WsOpen) {
+            goAt = -1f;
         }
 
         if (goAt >= 0f && Time.realtimeSinceStartup >= goAt) {
@@ -109,7 +120,7 @@ public static class RandomizerLobby {
         }
     }
 
-    private static void Cancelled(int row) {
+    private static void Canceled(int row) {
         var screen = SaveSlotsUI.Instance;
         if (screen != null) {
             screen.ClosePrompt();
