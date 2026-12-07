@@ -122,7 +122,7 @@ static class SignalGlue {
             NativeWebSocket.Peer peer;
             NativeWebSocket.Peers.TryGetValue(handle, out peer);
             links.Add(new Dictionary<string, object> {
-                { "pid", f("PlayerId") }, { "handle", handle }, { "offering", f("Offering") },
+                { "pid", f("PlayerId") }, { "handle", handle }, { "offering", f("Offering") }, { "sent", f("Sent") },
                 { "otherClips", f("OtherClips") }, { "relayed", f("ViaRelay") },
                 { "remote", peer == null ? new List<string>() : peer.Remote.ToList() },
                 { "ice", peer == null ? null : peer.Ice },

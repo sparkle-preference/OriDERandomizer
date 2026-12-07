@@ -649,7 +649,8 @@ class Signal(unittest.TestCase):
         post = B.call("SignalGlue.State")
         had = [l for l in pre["links"] if l["pid"] == sender]
         mine = [l for l in post["links"] if l["pid"] == sender]
-        if not pre["joined"] or kind == "answer" and not had:
+        # an answer needs a link, and one that is offering must have sent its offer
+        if not pre["joined"] or kind == "answer" and (not had or had[0]["offering"] and not had[0]["sent"]):
             self.assertEqual(post["links"], pre["links"])
             return
         self.assertEqual(len(mine), 1)
@@ -693,8 +694,11 @@ class Signal(unittest.TestCase):
             self.assertEqual(ws.handle_frame(71, 2, back[0]), (None, False))
             (to, frame), = sent
             self.assertEqual(to, (71, 1))
+            # the host's offer is out again before the answer lands, as it was in the first half
             B.call("SignalGlue.Reset", 1)
+            B.set("NativeWebSocket.LocalDescription", offer)
             B.call("RandomizerGhostSignal.OnRoster", "1:1,2")
+            B.call("SignalGlue.Frame", 1 / 30)
             B.call("RandomizerGhostSignal.OnDescription", frame[frame.index(":") + 1:])
             host = B.call("SignalGlue.State")
             self.assertEqual([(l["pid"], l["remote"]) for l in host["links"]], [(2, ["answer\n" + answer])])

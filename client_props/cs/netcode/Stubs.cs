@@ -205,6 +205,7 @@ public static class RandomizerLocationManager {
 public static class RandomizerStatsManager {
     public static string PickupZone;
     public static string Zone = "Glades";
+    public static long Rta = -1;
     public static List<int> Trees = new List<int>();
     public static List<string> Relics = new List<string>();
     public static Dictionary<string, string> ZonePrettyNames = new Dictionary<string, string>();
@@ -216,6 +217,7 @@ public static class RandomizerStatsManager {
     public static void RelicFound(string zone) { Relics.Add(zone); }
     public static void MapstoneTurnedIn(int map) { }
     public static void WriteStatsFile() { }
+    public static long RtaSinceStart() { return Rta; }
 }
 
 public static class RandomizerSettings {
