@@ -257,11 +257,6 @@ public static class RandomizerEnemies {
             walker.gameObject.AddComponent<RandomizerEnemyGrip>().Walker = walker;
         }
 
-        // a borrowed spot has only the enemy stoppers its own kind needed
-        if (walker != null && variant.Kind != ownKind) {
-            RandomizerLedges.Watch(walker, target.transform.position, guidKey);
-        }
-
         if (variant.Kind.Clings && maker != target) {
             Settle(entity);
         }
@@ -274,6 +269,11 @@ public static class RandomizerEnemies {
             entity.gameObject.AddComponent<RandomizerWaterBorn>();
         }
 
+        // a borrowed spot has only the enemy stoppers its own kind needed
+        if (walker != null && variant.Kind != ownKind) {
+            RandomizerLedges.Watch(walker, target.transform.position, guidKey);
+        }
+
         // a shark away from its zone has nothing to call it up: a lure stands in for the zone
         var shark = entity as JumpShootShark;
         if (shark != null && spot != "shark") {
@@ -283,7 +283,7 @@ public static class RandomizerEnemies {
             lure.Floor = RandomizerLedges.Scan(target.transform.position);
         }
 
-        // his cliff's scream zones go with whatever stands there; a frog reads them itself
+        // Wilhelm's scream zones go with whatever stands on his cliff; a frog reads them itself
         if (maker != target) {
             RandomizerScream.Watch(entity, spotSettings);
         }
@@ -1436,6 +1436,11 @@ public class RandomizerLedges : MonoBehaviour {
 
     // guid: the placeholder whose rhino zone is reused across respawns, or null
     public static void Watch(GroundEnemy walker, Vector3 spot, string guid) {
+        // water doesn't drown a walker born in it, and the scan would end its floor at its feet
+        if (RandomizerEnemies.WaterBorn(walker)) {
+            return;
+        }
+
         var ledges = walker.gameObject.AddComponent<RandomizerLedges>();
         ledges.Walker = walker;
         ledges.m_key = guid;
@@ -1519,7 +1524,7 @@ public class RandomizerLedges : MonoBehaviour {
         return floor;
     }
 
-    // harness: the floor under a point, as the static check records it
+    // harness: the floor Scan finds under a point, as one line
     public static string Survey(float x, float y) {
         var floor = Scan(new Vector3(x, y));
         return floor == null ? "none" : string.Format(CultureInfo.InvariantCulture, "{0:0.0} {1} {2:0.0} {3} {4:0.0} {5:0.0}{6}",
