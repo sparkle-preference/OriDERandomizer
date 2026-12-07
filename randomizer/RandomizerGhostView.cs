@@ -219,6 +219,8 @@ public class RandomizerGhostView {
         Placed = true;
         // kept for a culled ghost too, or a distant peer back from the title still retires
         TitleSince = from.OnTitle ? (TitleSince < 0f ? Time.time : TitleSince) : -1f;
+        // a link stands apart from its owner, so it follows them even while their ghost is culled
+        SoulLink(from.SoulLink);
         if (Hidden) {
             return;
         }
@@ -229,7 +231,6 @@ public class RandomizerGhostView {
         Arrow(from.BashAngle, from.BashTarget);
         AimLine(from.GrenadeAim);
         WallArrow(from.WallAim);
-        SoulLink(from.SoulLink);
         Status(from);
     }
 
