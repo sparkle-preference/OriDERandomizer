@@ -353,7 +353,7 @@ public static class PracticeController {
 
     // A started scene the save doesn't hold would come back as the last attempt left it, so it reloads fresh.
     // PerformLoad has already swapped in the file's data; the restore that reads scenes from it comes later.
-    private static void DropScenesTheSaveLacks() {
+    public static void DropScenesTheSaveLacks() {
         var data = Game.Checkpoint.SaveGameData;
         var scenes = Core.Scenes.Manager.ActiveScenes;
         for (var i = 0; i < scenes.Count; i++) {

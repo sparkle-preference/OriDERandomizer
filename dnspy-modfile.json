@@ -429,6 +429,8 @@
         "randomizer/RandomizerHasCoordsCondition.cs",
         "randomizer/RandomizerHints.cs",
         "randomizer/RandomizerHoldRing.cs",
+        "randomizer/RandomizerHoruResetAction.cs",
+        "randomizer/RandomizerHoruResetCondition.cs",
         "randomizer/RandomizerHotColdItem.cs",
         "randomizer/RandomizerHttp.cs",
         "randomizer/RandomizerInputLockedCondition.cs",

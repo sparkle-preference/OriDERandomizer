@@ -56,6 +56,13 @@ public class SeinDoorHandler : SaveSerialize, ISeinReceiver {
             door.EnterDoorAction.Perform(null);
         }
 
+        // the Horu escape's own door saves here; shuffled, the door that leads there does
+        if (!(door.EnterDoorAction is CreateCheckpointAction) && RandomizerEntrances.LeadsToHoruEscape(Sein.Position)) {
+            GameController.Instance.CreateCheckpoint();
+            GameController.Instance.SaveGameController.PerformSave();
+            GameController.Instance.PerformSaveGameSequence();
+        }
+
         Utility.DisableLate(Sein);
         UI.Fader.Fade(0.5f, 0.05f, 0.2f, OnFadedToBlack, null);
     }

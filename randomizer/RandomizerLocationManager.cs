@@ -904,6 +904,12 @@ public static class RandomizerEntrances {
         }
     }
 
+    // the door at this spot leads into the Horu escape's start room
+    public static bool LeadsToHoruEscape(Vector3 at) {
+        var inner = Array.Find(Doors, d => d.Name == "HoruEscapeInnerDoor");
+        return Randomizer.Entrance && Randomizer.DoorKeyAt(at, out var key) && (Vector3)Randomizer.DoorTable[key] == new Vector3(inner.X, inner.Y);
+    }
+
     // outside entrance seeds: the table door Ori entered, found the way Randomizer.EnterDoor finds a line
     public static void UsedVanilla(Vector3 at) {
         var num = GridKey((int)at.x, (int)at.y);

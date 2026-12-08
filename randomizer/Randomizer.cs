@@ -818,6 +818,7 @@ public static class Randomizer {
         RandomizerGhost.Update();
         UpdateMessages();
         UpdatePendingWin();
+        RandomizerHoruResetAction.Tick();
         RandomizerDeathLink.Update();
         RandomizerTempResourceUI.EnsureRows();
         Tick();
@@ -1481,31 +1482,41 @@ public static class Randomizer {
             return;
         }
 
-        var num = (int)(Math.Floor((int)position.x / GridFactor) * GridFactor) * 10000 + (int)(Math.Floor((int)position.y / GridFactor) * GridFactor);
-        if (DoorTable.ContainsKey(num)) {
-            UseDoor(num);
+        if (DoorKeyAt(position, out var key)) {
+            UseDoor(key);
             return;
+        }
+
+        printInfo("Error using door at " + (int)position.x + ", " + (int)position.y);
+    }
+
+    // a door's line is keyed on its grid cell: the one Ori stands in, or one near it
+    public static bool DoorKeyAt(Vector3 position, out int key) {
+        var num = (int)(Math.Floor((int)position.x / GridFactor) * GridFactor) * 10000 + (int)(Math.Floor((int)position.y / GridFactor) * GridFactor);
+        key = num;
+        if (DoorTable.ContainsKey(key)) {
+            return true;
         }
 
         for (var i = -1; i <= 1; i++) {
             for (var j = -1; j <= 1; j++) {
-                if (DoorTable.ContainsKey(num + (int)GridFactor * (10000 * i + j))) {
-                    UseDoor(num + (int)GridFactor * (10000 * i + j));
-                    return;
+                key = num + (int)GridFactor * (10000 * i + j);
+                if (DoorTable.ContainsKey(key)) {
+                    return true;
                 }
             }
         }
 
         for (var k = -2; k <= 2; k += 4) {
             for (var l = -1; l <= 1; l++) {
-                if (DoorTable.ContainsKey(num + (int)GridFactor * (10000 * k + l))) {
-                    UseDoor(num + (int)GridFactor * (10000 * k + l));
-                    return;
+                key = num + (int)GridFactor * (10000 * k + l);
+                if (DoorTable.ContainsKey(key)) {
+                    return true;
                 }
             }
         }
 
-        printInfo("Error using door at " + (int)position.x + ", " + (int)position.y);
+        return false;
     }
 
     private static void UseDoor(int key) {

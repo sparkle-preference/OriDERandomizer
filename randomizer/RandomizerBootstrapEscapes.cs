@@ -289,6 +289,16 @@ public class RandomizerBootstrapEscapes {
         restartTrigger.ActivateAction = restartSequence;
     }
 
+    // The trigger that starts the ending: an unfinished bingo board takes the reset there instead.
+    private static void BootstrapHoruEscapeEnd(SceneRoot sceneRoot) {
+        var trigger = sceneRoot.transform.FindChild("*storySetups/seeSpiritTreeSetup/triggerCollider").GetComponent<PlayerCollisionTrigger>();
+        var either = trigger.gameObject.AddComponent<RunActionCondition>();
+        either.Condition = trigger.gameObject.AddComponent<RandomizerHoruResetCondition>();
+        either.Action = trigger.gameObject.AddComponent<RandomizerHoruResetAction>();
+        either.ElseAction = trigger.ActionToRun;
+        trigger.ActionToRun = either;
+    }
+
     private static void ForlornEntranceHideAndSeek(SceneRoot sceneRoot) {
         // Legacy Kuro Behavior (the vanilla seed has it) keeps the hide and seek
         if (Randomizer.StompTriggers) {
@@ -652,5 +662,6 @@ public class RandomizerBootstrapEscapes {
         { "forlornRuinsBackgroundC", BootstrapForlornEscapeBackground },
         { "forlornRuinsResurrection", BootstrapForlornRuinsResurrection },
         { "forlornRuinsKuroHideStreamlined", ForlornEntranceHideAndSeek },
+        { "catAndMouseRight", BootstrapHoruEscapeEnd },
     };
 }
