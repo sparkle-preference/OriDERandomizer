@@ -294,6 +294,12 @@ Enhanced mode -- April Fools :)
 2626 - Bingo last touched square
 2627-2638 - Bingo journey bitfields by origin well
 2639-2650 - Bingo defeat bitfields by enemy kind (BingoEnemyKinds.Kinds order), bits = zones (RandomizerTrackedDataManager.Zones order)
+2651 - Bingo: took damage in the escape Ori is in
+2652 - Bingo: finished the Forlorn escape without taking damage
+2653 - Bingo: Death Gauntlet pickups collected
+2654 - Bingo: Spider Lake pickups collected
+2655 - Bingo: Outer Swamp pickups collected
+2656 - Bingo: Inner Swamp pickups collected
 
 === Begin Persists Through Death Zone ===
 4000 - Deaths everywhere
@@ -411,6 +417,7 @@ Enhanced mode -- April Fools :)
 7014 - Died to Grotto Vault Lasers
 7015 - Died to Spidersack Spikes
 7016 - Died to Valley Floor Frogs
+7017 - Bingo: finished the Horu escape without taking damage
 
 8000-8999 - plando-reserved ID range (persists through death)
 

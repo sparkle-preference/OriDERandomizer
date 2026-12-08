@@ -37,8 +37,12 @@ public static class BingoController {
             }
 
             var s = scene();
+            var clean = get(EscapeHurtId) == 0;
             if (s == "catAndMouseRight" && Characters.Sein.Position.x > 190f) {
                 MultiBoolGoals["CompleteEscape"]["Mount Horu"] = true;
+                if (clean) {
+                    MultiBoolGoals["CleanEscape"]["Mount Horu"] = true;
+                }
             }
 
             if (s != CurrentScene) {
@@ -47,9 +51,18 @@ public static class BingoController {
                     SingleSceneListeners[CurrentScene].Handle();
                 }
 
+                if (clean && s == "forlornRuinsNestC") {
+                    MultiBoolGoals["CleanEscape"]["Forlorn Ruins"] = true;
+                }
+
                 foreach (var listener in SceneListeners) {
                     listener.Handle(CurrentScene);
                 }
+            }
+
+            // cleared outside the escapes, but not mid-load, when there is no scene to judge by
+            if (!clean && s != "" && !InEscape(s)) {
+                set(EscapeHurtId, 0);
             }
 
             if (UpdateTimer > 0) {
@@ -377,6 +390,23 @@ public static class BingoController {
             // if(RandomizerSettings.Dev) Randomizer.log(log_out);
         } catch (Exception e) {
             Randomizer.LogError("OnDeath: " + e.Message);
+        }
+    }
+
+    // Damage inside an escape spoils its clean run. Below the kept block, so a death's restore takes it back.
+    private const int EscapeHurtId = 2651;
+
+    private static readonly HashSet<string> ForlornEscape = new HashSet<string> {
+        "forlornRuinsResurrectionAfter", "forlornRuinsWindShaftMockupB", "forlornRuinsWindShaftMockupC", "forlornRuinsNestC"
+    };
+
+    private static bool InEscape(string s) {
+        return s.StartsWith("catAndMouse") || ForlornEscape.Contains(s);
+    }
+
+    public static void OnHurt() {
+        if (Active && InEscape(scene())) {
+            set(EscapeHurtId, 1);
         }
     }
 
@@ -1071,6 +1101,10 @@ public static class BingoController {
                 IntLocsGoal.mk("HealthCellLocs", 2512, new HashSet<int> { -6119704, -6280316, -800192, 1479880, 1599920, 2599880, 3199820, 3919624, 3919688, 4239780, 5399808, 5799932 });
                 IntLocsGoal.mk("EnergyCellLocs", 2513, new HashSet<int> { -1560188, -280256, -3200164, -3360288, -400240, -6279608, 1720000, 2480400, 2719900, 4199828, 5119556, 5360432, 5439640, 599844, 7199904 });
                 IntLocsGoal.mk("AbilityCellLocs", 2514, new HashSet<int> { -10760004, -1680140, -2080116, -2160176, -2919980, -3520100, -3559936, -4160080, -4600188, -480168, -5119796, -6479528, -6719712, 1759964, 1799708, 2079568, 2519668, 2759624, 3319936, 3359784, 3519820, 3879576, 4079964, 4479568, 4479704, 4559492, 4999892, 5239456, 639888, 6399872, 6999916, 799804, 919908 });
+                IntLocsGoal.mk("ClearDeathGauntlet", 2653, new HashSet<int> { 2999808, 4199828, 3559792, 3359784, 3199820, 3399820 });
+                IntLocsGoal.mk("ClearSpiderLake", 2654, new HashSet<int> { 1839836, 1719892, 2599880, 2719900 });
+                IntLocsGoal.mk("ClearOuterSwamp", 2655, new HashSet<int> { 6999916, 6159900, 5799932, 5119900, 6639952, 4999892 });
+                IntLocsGoal.mk("ClearInnerSwamp", 2656, new HashSet<int> { 6359836, 7599824, 6839792, 7639816, 7959788, 7679852, 7199904 });
                 IntGoal.mk("LightLanterns", 2515);
                 IntGoal.mk("SpendPoints", 80, 1);
                 IntGoal.mk("GainExperience", 2516, 3);
@@ -1152,6 +1186,14 @@ public static class BingoController {
                         new BoolLocGoal("Ginso Tree", 2530, 5480952),
                         new BoolSceneGoal("Forlorn Ruins", 2531, "forlornRuinsNestC"),
                         new BoolGoal("Mount Horu", 4099)
+                    }
+                );
+
+                MultiBoolGoal.mk(
+                    "CleanEscape",
+                    new List<BoolGoal> {
+                        new BoolGoal("Forlorn Ruins", 2652),
+                        new BoolGoal("Mount Horu", 7017)
                     }
                 );
 

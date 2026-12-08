@@ -137,6 +137,7 @@ public class SeinDamageReciever : CharacterState, IDamageReciever, ISeinReceiver
         }
 
         Sein.Mortality.Health.TakeDamage(num3);
+        BingoController.OnHurt();
         if (damage.Type != DamageType.Drowning) {
             MakeInvincible(1f);
             StartCoroutine(FlashSprite());
