@@ -146,21 +146,21 @@ public static class RandomizerHints {
         // one more percent per loading screen until it lands, then back to never
         if (hintRandom.Next(0, 100) < encouragementChance++) {
             encouragementChance = 0;
-            ShowFrom(EncouragementTips, SeenEncouragement);
+            ShowFrom(EncouragementTips, SeenEncouragement, "Encouraging");
             return;
         }
 
         if (hl == RandomizerSettings.HintLevels.Experienced) {
-            ShowFrom(MiscTips, SeenMiscs);
+            ShowFrom(MiscTips, SeenMiscs, "Experienced");
         } else {
-            ShowFrom(NewPlayerTips, SeenNPTs);
+            ShowFrom(NewPlayerTips, SeenNPTs, "NewPlayer");
         }
     }
 
 
     // A tip that doesn't apply returns null and is skipped, but still marked seen so the cycle
     // can refresh.
-    private static void ShowFrom(List<StringMaker> tips, HashSet<int> seen) {
+    private static void ShowFrom(List<StringMaker> tips, HashSet<int> seen, string group) {
         if (seen.Count >= tips.Count) {
             seen.Clear();
         }
@@ -179,7 +179,8 @@ public static class RandomizerHints {
                 continue;
             }
 
-            Randomizer.Print(text, 9, false, false, false, true);
+            var named = CommonTips.Contains(tips[h]) ? PickupNameRules.SharedTips : group;
+            Randomizer.Print(RandomizerCustomNames.RenameTip(named, text, hintRandom), 9, false, false, false, true);
             return;
         }
     }

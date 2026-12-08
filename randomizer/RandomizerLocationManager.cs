@@ -885,6 +885,7 @@ public static class RandomizerEntrances {
 
     // EnterDoor resolved key to a door: its far side is known too when that door's own line leads back
     public static void Used(int key) {
+        RandomizerCustomNames.DoorMessage(key);
         var door = Array.FindIndex(Doors, d => d.Key == key);
         if (door < 0) {
             return;
@@ -900,6 +901,30 @@ public static class RandomizerEntrances {
         if (after != before) {
             Randomizer.Inventory.SetRandomizerItem(TouchedId, after);
             RandomizerLocationManager.UpdateReachable();
+        }
+    }
+
+    // outside entrance seeds: the table door Ori entered, found the way Randomizer.EnterDoor finds a line
+    public static void UsedVanilla(Vector3 at) {
+        var num = GridKey((int)at.x, (int)at.y);
+        var near = new List<int> { num };
+        for (var i = -1; i <= 1; i++) {
+            for (var j = -1; j <= 1; j++) {
+                near.Add(num + 4 * (10000 * i + j));
+            }
+        }
+
+        for (var k = -2; k <= 2; k += 4) {
+            for (var l = -1; l <= 1; l++) {
+                near.Add(num + 4 * (10000 * k + l));
+            }
+        }
+
+        foreach (var key in near) {
+            if (Array.Exists(Doors, d => d.Key == key)) {
+                RandomizerCustomNames.DoorMessage(key);
+                return;
+            }
         }
     }
 

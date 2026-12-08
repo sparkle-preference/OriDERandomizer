@@ -54,10 +54,12 @@ public static class RandomizerCustomNames {
         + "//   -- CODE|ID    (A specific pickup, like EV|1 (clean water))\n"
         + "//   -- CODE|LO-HI (A range of pickups with one code, like EX|1-9 (single-digit exp values))\n"
         + "//   -- CODE|*     (Any pickup with a code, like EV|* (any world event))\n"
+        + "//   -- WarpTip    (Warping tips shown at both levels; WarpTipNewPlayer, WarpTipExperienced, WarpTipEncouraging for the rest)\n"
+        + "//   -- EN|X,Y     (A door, at its own coords: shows the name when you use it)\n"
         + "// A KS, MS, HC, EC or RB key can end in =N or =LO-HI to match only when {count} is in that range,\n"
         + "//   like MS|1=5 (when you now have 5 mapstones).\n"
         + "// In a new_name, {id} is replaced with the pickup's id, {count} with how many you now have (if applicable),\n"
-        + "// and {name} with the original pickup's name. Use \\| to write a | inside a name.\n"
+        + "// and {name} with the original pickup's name (a WarpTip's tip, an EN key's door). Use \\| to write a | inside a name.\n"
         + "// *#@$ color wrapping and <style> tags both apply - see SH Format.txt for more info.\n"
         + "\n"
         + "// Rules are matched from most to least specific: an exact id match always wins, followed by\n"
@@ -87,13 +89,16 @@ public static class RandomizerCustomNames {
         + "// KS|1, MS|1, EV|4: A stone | useful rock | Maybe it was the Sunstone this time\n"
         + "\n"
         + "//   // Only on the fifth mapstone you're holding\n"
-        + "// MS|1=5: A suspicious number of mapstones";
+        + "// MS|1=5: A suspicious number of mapstones\n"
+        + "\n"
+        + "//   // Make the encouraging warping tips orange\n"
+        + "// WarpTipEncouraging: #{name}#";
 
     public static void ParsePickupNames() {
         var problems = new List<string>();
         try {
             if (!File.Exists(PickupNamesFile)) {
-                File.WriteAllText(PickupNamesFile, PickupNamesHelp + "\n\n" + RandomizerItems.IdReference() + "\n");
+                File.WriteAllText(PickupNamesFile, PickupNamesHelp + "\n\n" + RandomizerItems.IdReference() + "\n" + DoorReference() + "\n");
             }
 
             pickupNames = PickupNameRules.Parse(File.ReadAllLines(PickupNamesFile), problems);
@@ -119,6 +124,11 @@ public static class RandomizerCustomNames {
             return message;
         }
 
+        // a relic's key and {id} are its zone
+        if (code == "WT" && Randomizer.RelicZoneLookup != null && Randomizer.RelicZoneLookup.TryGetValue(id, out var zone)) {
+            id = zone;
+        }
+
         var count = Count(code, id);
         var names = pickupNames.For(code, id, count);
         if (names == null) {
@@ -130,6 +140,45 @@ public static class RandomizerCustomNames {
         name = name.Replace("{id}", id).Replace("{count}", (count ?? 1).ToString()).Replace("{name}", message);
         var cue = RandomizerItems.CueFor(code, id);
         return keepsMessage || cue == null ? name : RandomizerItems.Cue(name, cue);
+    }
+
+    // a warping tip as a WarpTip rule names it, else the tip; group is one of PickupNameRules.TipGroups
+    public static string RenameTip(string group, string tip, Random random) {
+        if (pickupNames == null || !RandomizerSettings.Customization.CustomPickupNames.Value) {
+            return tip;
+        }
+
+        var names = pickupNames.For(PickupNameRules.WarpTip, group);
+        return names == null ? tip : names[random.Next(names.Length)].Replace("{name}", tip);
+    }
+
+    private static readonly Random doorRandom = new Random();
+
+    // an EN rule's message for the door entered at grid key; doors have no message of their own
+    public static void DoorMessage(int key) {
+        if (pickupNames == null || !RandomizerSettings.Customization.CustomPickupNames.Value) {
+            return;
+        }
+
+        var names = pickupNames.For("EN", key.ToString());
+        if (names == null) {
+            return;
+        }
+
+        var door = Array.Find(RandomizerEntrances.Doors, d => d.Key == key);
+        var name = names[doorRandom.Next(names.Length)]
+            .Replace("{id}", door == null ? key.ToString() : door.X + "," + door.Y)
+            .Replace("{name}", door == null ? "Door" : CustomSettingsScreen.Spaced(door.Name));
+        RandomizerSwitch.PickupMessage(name);
+    }
+
+    private static string DoorReference() {
+        var lines = new List<string> { "//   EN|<x>,<y> Door:" };
+        foreach (var door in RandomizerEntrances.Doors) {
+            lines.Add("//     EN|" + door.X + "," + door.Y + " " + CustomSettingsScreen.Spaced(door.Name));
+        }
+
+        return string.Join("\n", lines.ToArray());
     }
 
     // how many you have once the pickup lands (RB counts are bumped before their message, the rest after);

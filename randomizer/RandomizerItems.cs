@@ -310,6 +310,8 @@ public static class RandomizerItems {
 
     private static readonly string[] Teleporters = { "Glades", "Grove", "Swamp", "Grotto", "Ginso", "Valley", "Forlorn", "Sorrow", "Horu", "Blackroot" };
 
+    private static readonly string[] RelicZones = { "Glades", "Grove", "Grotto", "Blackroot", "Swamp", "Ginso", "Valley", "Misty", "Forlorn", "Sorrow", "Horu" };
+
     /// <summary>PickupNames.txt's list of codes and ids, as comment lines.</summary>
     public static string IdReference() {
         var lines = new List<string> {
@@ -323,7 +325,8 @@ public static class RandomizerItems {
         lines.Add("//   TP|<name> Teleporter: " + string.Join(", ", Teleporters));
         lines.Add("//   RB|<id> Bonus items, listed in RandomizerItemIDs.txt:");
         lines.Add("//     https://github.com/sparkle-preference/OriDERandomizer/blob/master/RandomizerItemIDs.txt");
-        lines.Add("//   WT (World Tour relics), SH (messages), TW (warps) and AP (Archipelago items) have text ids: use CODE|*");
+        lines.Add("//   WT|<zone> World Tour relic: " + string.Join(", ", RelicZones));
+        lines.Add("//   SH (messages), TW (warps) and AP (Archipelago items) have text ids: use CODE|*");
         return string.Join("\n", lines.ToArray());
     }
 
@@ -366,6 +369,14 @@ public class PickupNameRules {
     // codes whose pickups have a {count}; only their keys read a trailing =N as one, since other ids may hold an =
     public static readonly HashSet<string> Counted = new HashSet<string> { "RB", "KS", "MS", "HC", "EC" };
 
+    // warp tip keys are bare words, so no typed CODE|ID reaches this code
+    public const string WarpTip = "WarpTip";
+
+    // the tips both levels show, named by WarpTip alone
+    public const string SharedTips = "";
+
+    public static readonly string[] TipGroups = { SharedTips, "NewPlayer", "Experienced", "Encouraging" };
+
     private readonly List<Key> keys = new List<Key>();
 
     public int Count => keys.Count;
@@ -392,10 +403,10 @@ public class PickupNameRules {
                 continue;
             }
 
-            foreach (var text in line.Substring(0, colon).Split(',')) {
+            foreach (var text in KeyTexts(line.Substring(0, colon))) {
                 var key = ParseKey(text.Trim(), names);
                 if (key == null) {
-                    problems.Add("line " + number + ": '" + text.Trim() + "' is not a key (the top of the file shows the three kinds)");
+                    problems.Add("line " + number + ": '" + text.Trim() + "' is not a key (the top of the file lists the kinds)");
                 } else {
                     rules.keys.Add(key);
                 }
@@ -403,6 +414,21 @@ public class PickupNameRules {
         }
 
         return rules;
+    }
+
+    // keys split on commas, except that a bare number continues the EN key before it (EN|527,-43)
+    private static List<string> KeyTexts(string text) {
+        var keys = new List<string>();
+        foreach (var piece in text.Split(',')) {
+            var last = keys.Count - 1;
+            if (last >= 0 && keys[last].Trim().StartsWith("EN|", StringComparison.OrdinalIgnoreCase) && int.TryParse(piece.Trim(), out _)) {
+                keys[last] += "," + piece;
+            } else {
+                keys.Add(piece);
+            }
+        }
+
+        return keys;
     }
 
     // names split on |, with \| a literal one
@@ -427,7 +453,11 @@ public class PickupNameRules {
 
     private static Key ParseKey(string text, string[] names) {
         var bar = text.IndexOf('|');
-        if (bar <= 0 || bar == text.Length - 1) {
+        if (bar < 0) {
+            return TipKey(text, names);
+        }
+
+        if (bar == 0 || bar == text.Length - 1) {
             return null;
         }
 
@@ -448,6 +478,17 @@ public class PickupNameRules {
             return key;
         }
 
+        // a door is its own x,y, kept as the grid key entering it resolves to
+        if (key.Code == "EN" && id.Contains(",")) {
+            var xy = id.Split(',');
+            if (xy.Length != 2 || !int.TryParse(xy[0].Trim(), out var x) || !int.TryParse(xy[1].Trim(), out var y)) {
+                return null;
+            }
+
+            key.Id = DoorKey(x, y).ToString();
+            return key;
+        }
+
         if (id.Length == 0) {
             return null;
         }
@@ -459,6 +500,16 @@ public class PickupNameRules {
 
         key.Id = id;
         return key;
+    }
+
+    // RandomizerEntrances.GridKey, which this file's test builds can't reach
+    public static int DoorKey(int x, int y) => (int)(Math.Floor(x / 4.0) * 4.0) * 10000 + (int)(Math.Floor(y / 4.0) * 4.0);
+
+    // WarpTip<group>, one of TipGroups
+    private static Key TipKey(string text, string[] names) {
+        var word = text.ToUpperInvariant();
+        var group = TipGroups.FirstOrDefault(g => word == (WarpTip + g).ToUpperInvariant());
+        return group == null ? null : new Key { Code = WarpTip, Id = group, Names = names };
     }
 
     // N or LO-HI, where N may be negative

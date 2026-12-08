@@ -69,6 +69,7 @@ public class SeinDoorHandler : SaveSerialize, ISeinReceiver {
         if (Randomizer.Entrance) {
             Randomizer.EnterDoor(Characters.Sein.Position);
         } else {
+            RandomizerEntrances.UsedVanilla(Sein.Position);
             Sein.Position = position;
         }
 

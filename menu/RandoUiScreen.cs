@@ -17,7 +17,7 @@ public class RandoUiScreen : CustomSettingsScreen {
         AddColor(RandomizerSettings.Customization.MwPickupMessageBgColor, "Background for pickup messages when the pickup belongs to another player.", "Multiworld Message Background", true);
 
         AddToggle(RandomizerSettings.Customization.RandomizedExpNames, "Replaces \"Experience\" with a random-chosen currency name.");
-        AddToggle(RandomizerSettings.Customization.CustomPickupNames, "Renames pickups using user-specified rules in PickupNames.txt.");
+        AddToggle(RandomizerSettings.Customization.CustomPickupNames, "Renames pickups and warping tips using user-specified rules in PickupNames.txt.");
 
         AddToggle(RandomizerSettings.Customization.DisableTempResourceRows, "Toggle the auxillary rows for temporary health/energy.");
     }

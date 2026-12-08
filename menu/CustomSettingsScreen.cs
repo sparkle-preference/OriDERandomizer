@@ -1123,7 +1123,7 @@ public abstract class CustomSettingsScreen : MonoBehaviour {
 
     // NewPlayer reads as New Player. A run of capitals stays together until the last one,
     // which belongs to the word starting there, so QOLThing splits as QOL Thing.
-    private static string Spaced(string name) {
+    public static string Spaced(string name) {
         var text = new StringBuilder(name.Length + 4);
         for (var i = 0; i < name.Length; i++) {
             var starts = char.IsUpper(name[i]) && (!char.IsUpper(name[i - 1 < 0 ? 0 : i - 1])

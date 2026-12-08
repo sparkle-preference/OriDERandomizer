@@ -1,4 +1,6 @@
 """Strategies for the pickups slice: what the server emits, cross-world lines, RI slot expressions and inventories."""
+import math
+
 from hypothesis import strategies as st
 
 from pickups import Upgrade
@@ -266,13 +268,30 @@ def ri_stmt(draw):
 
 COUNTED = {"RB", "KS", "MS", "HC", "EC"}
 RULE_CODES = ["RB", "KS", "MS", "EX", "SK", "RI"]
+# "" is the tips both levels show, named by WarpTip alone
+TIP_GROUPS = ["", "NewPlayer", "Experienced", "Encouraging"]
 # each reported once as a problem
-BROKEN_RULES = ["no colon", "SK|0:", "X: no bar", "EX|9-3: backwards"]
+BROKEN_RULES = ["no colon", "SK|0:", "X: no bar", "EX|9-3: backwards", "WarpTipNovice: no such group", "EN|1,2,3: three coords"]
+# Ginso Outer Door, a spot in the same 4-unit cell, and a negative pair
+DOOR_SPOTS = [(527, -43), (526, -41), (-717, -408), (0, 3)]
+
+
+def door_key(x, y):
+    """The grid key entering a door at x, y resolves to."""
+    return str(math.floor(x / 4) * 4 * 10000 + math.floor(y / 4) * 4)
 
 
 @st.composite
 def name_key(draw):
-    """(text, key) for one PickupNames.txt key: CODE|ID, CODE|LO-HI or CODE|*, maybe with =N or =LO-HI."""
+    """(text, key) for one PickupNames.txt key: CODE|ID, CODE|LO-HI or CODE|*, maybe with =N or =LO-HI; WarpTip[group]; or EN|x,y."""
+    if draw(st.integers(0, 5)) == 0:
+        x, y = draw(st.sampled_from(DOOR_SPOTS))
+        return draw(st.sampled_from(["EN|%d,%d", "en|%d, %d"])) % (x, y), {"code": "EN", "kind": "id", "id": door_key(x, y)}
+    if draw(st.integers(0, 4)) == 0:
+        group = draw(st.sampled_from(TIP_GROUPS))
+        word = "WarpTip" + group
+        key = {"code": "WarpTip", "kind": "id", "id": group}
+        return draw(st.sampled_from(["", " "])) + draw(st.sampled_from([word, word.lower(), word.upper()])), key
     code = draw(st.sampled_from(RULE_CODES))
     kind = draw(st.sampled_from(["id", "id", "range", "any"]))
     key = {"code": code, "kind": kind}
@@ -306,8 +325,11 @@ def name_rules(draw):
     return lines, keys
 
 
-name_query = st.tuples(st.sampled_from(RULE_CODES), st.sampled_from(["0", "5", "-3", "17", "12", "3", "8000=5", "x", "-1"]),
-                       st.one_of(st.none(), st.integers(0, 9)))
+name_query = st.one_of(
+    st.tuples(st.sampled_from(RULE_CODES), st.sampled_from(["0", "5", "-3", "17", "12", "3", "8000=5", "x", "-1"]),
+              st.one_of(st.none(), st.integers(0, 9))),
+    st.tuples(st.just("WarpTip"), st.sampled_from(TIP_GROUPS), st.none()),
+    st.tuples(st.just("EN"), st.sampled_from(DOOR_SPOTS).map(lambda xy: door_key(*xy)), st.none()))
 
 # messages that read slots; BMP only, where .NET's \d and Python's agree
 slot_message = st.lists(st.one_of(
