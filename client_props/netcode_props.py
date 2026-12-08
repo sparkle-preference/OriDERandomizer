@@ -658,14 +658,19 @@ class BingoWire(unittest.TestCase):
         B.call("RandomizerSyncManager.ProcessFrame", "goals:" + BingoGameData(board=cards).goals_line(1).rstrip("\n"))
         singles, targets, multis = set(), {}, collections.defaultdict(set)
         for card in cards:
-            if card.subgoals:
+            if card.counts_ints():
+                # dealt as the int goals it counts, each at the highest target any card on the board has for it
+                for sg in card.subgoals:
+                    singles.add(sg["name"])
+                    targets[sg["name"]] = max(sg["target"], targets.get(sg["name"], 0))
+            elif card.subgoals:
                 multis[card.name] |= {sg["name"] for sg in card.subgoals}
             elif card.goal_method == "count":
                 multis[card.name].add("COUNT")
             else:
                 singles.add(card.name)
                 if card.target:
-                    targets[card.name] = card.target
+                    targets[card.name] = max(card.target, targets.get(card.name, 0))
         got = B.call("NetGlue.ActiveGoals")
         self.assertEqual(set(got["singles"]) - {""}, singles)
         self.assertEqual({k: set(v) for k, v in got["multis"].items()}, dict(multis))
@@ -688,6 +693,11 @@ class BingoWire(unittest.TestCase):
         for card in cards:
             if card.meta:
                 continue
+            if card.counts_ints():
+                for sg in card.subgoals:
+                    self.assertIn(sg["name"], report)
+                card.update(card.read_ints(report, player), player, [], player.key)
+                continue
             self.assertIn(card.name, report)
             entry = report[card.name]
             if card.goal_type == "multi":
@@ -696,6 +706,16 @@ class BingoWire(unittest.TestCase):
                 for sg in card.subgoals or []:
                     self.assertIn(sg["name"], items["multi"][card.name], "%s has no client subgoal %s" % (card.name, sg["name"]))
             card.update(entry, player, [], player.key)
+
+    def test_a_clear_out_counter_counts_its_areas_locations(self):
+        from bingo import CLEAR_OUT_AREAS
+        from seedbuilder.oriparse import get_areas
+        locs = get_areas()["locs"]
+        source = client_file("bingo/BingoController.cs").decode("utf-8-sig")
+        for name, _, names, _, _ in CLEAR_OUT_AREAS:
+            counted = re.search(r'IntLocsGoal\.mk\("%s", \d+, new HashSet<int> \{([^}]*)\}' % name, source).group(1)
+            keys = [int(locs[loc]["x"]) // 4 * 4 * 10000 + int(locs[loc]["y"]) // 4 * 4 for loc in names]
+            self.assertEqual(sorted(int(key) for key in counted.split(",")), sorted(keys), name)
 
 
 # --- small codecs ---
