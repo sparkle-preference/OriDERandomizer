@@ -8,7 +8,7 @@ Up-to-date information for players found on the website:
 
 https://bf.orirando.com/faq                   Guides for installing, generating seeds, trackers, Archipelago, etc
 https://bf.orirando.com/patchnotes            Change log
-https://bf.orirando.com/discord               Join the community discord server
+https://orirando.com/discord                  Join the community discord server
 ----------------------------
 
 Setup:

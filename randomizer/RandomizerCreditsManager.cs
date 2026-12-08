@@ -75,7 +75,7 @@ Winners:	Team StoryTime (Dedew and Covert_Muffin)
             Credits.Add(new KeyValuePair<string, int>(
                 "ANCHORTOPPARAMS_20_12_2_Thanks for playing!\n" +
                 $"Website: {RandomizerSettings.DevSettings.BuiltinHost.Value}\n" +
-                $"Join the Ori community: {RandomizerSettings.DevSettings.BuiltinHost.Value}/discord",
+                "Join the Ori community: orirando.com/discord",
                 pages > 3 ? 45 : 50));
         } catch (Exception e) {
             Randomizer.LogError("Init credits: " + e.Message);
