@@ -33,7 +33,7 @@ static class Randomizer {
 
     public static string SpawnWith;
     public static Hashtable TeleportTable = new Hashtable();
-    public static bool ForceTrees, WorldTour, ForceMaps;
+    public static bool ForceTrees, WorldTour, ForceMaps, ColorShift;
     public static Dictionary<string, string> RelicZoneLookup = new Dictionary<string, string>();
     public static string SeedFilePath;
 }
