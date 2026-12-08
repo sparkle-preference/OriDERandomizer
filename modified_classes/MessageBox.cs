@@ -114,6 +114,7 @@ public class MessageBox : MonoBehaviour {
 
     public void RefreshText() {
         var styleCollection = m_forceLanguage ? LanguageStyles.GetStyle(m_language) : LanguageStyles.Current;
+        string balance = null;
 
         if (MessageProvider) {
             m_messageDescriptors = MessageProvider.GetMessages().ToArray();
@@ -166,6 +167,9 @@ public class MessageBox : MonoBehaviour {
                 text = string.Join("_", p.ToArray());
             }
 
+            // a layout prefix means the lines were placed by hand
+            var placed = text.Length != m_currentMessage.Message.Length;
+
             float r = 0f, g = 0f, b = 0f, a = 0f;
             if (text.StartsWith("BGCOLOR")) {
                 var p = new Queue<string>(text.Split('_'));
@@ -195,6 +199,10 @@ public class MessageBox : MonoBehaviour {
             } else {
                 TextBox.SetText(text);
             }
+
+            if (!placed && MessageProvider is RandomizerMessageProvider && text.IndexOf('\n') < 0 && text.IndexOf('\t') < 0) {
+                balance = text;
+            }
         } else if (OverrideText != string.Empty) {
             var overrideText = RandomizerInventory.ResolveSlots(RandomizerRebinding.ResolveBindNames(OverrideText));
             if (FormatText) {
@@ -216,6 +224,11 @@ public class MessageBox : MonoBehaviour {
 
         TextBox.size = ScaleOverLetterCount.Evaluate(TextBoxExtended.CountLetters(TextBox));
         TextBox.RenderText();
+        if (balance != null && TextBox.LineCount > 1) {
+            BalanceLines(balance);
+            TextBox.RenderText();
+        }
+
         if (WriteOutTextBox) {
             WriteOutTextBox.OnTextChange();
         } else {
@@ -229,6 +242,85 @@ public class MessageBox : MonoBehaviour {
         if (!Application.isPlaying) {
             RemoveMessageFade();
         }
+    }
+
+    // Rewraps text the box had to wrap: at spaces only, so a link never splits, into lines as even as they go.
+    private void BalanceLines(string text) {
+        var width = TextBox.width;
+        var alignment = TextBox.alignment;
+        TextBox.width = 1000f;
+        TextBox.alignment = AlignmentMode.Left;
+        TextBox.RenderText();
+        TextBox.width = width;
+        TextBox.alignment = alignment;
+        if (TextBox.LineCount != 1) {
+            return;
+        }
+
+        var baseline = TextBox.GetLineInfo(0).baseline;
+        // a hair under the limit, so float error can't wrap a line measured to fit
+        var room = width + TextBox.GetRightContour(baseline) - TextBox.GetLeftContour(baseline) - 0.01f;
+        // a colored name stays on one line, unless one is too long for any line
+        List<int> gaps;
+        var breaks = Breaks(text, room, true, out gaps) ?? Breaks(text, room, false, out gaps);
+        if (breaks == null) {
+            return;
+        }
+
+        var chars = text.ToCharArray();
+        foreach (var word in breaks) {
+            chars[gaps[word]] = '\n';
+        }
+
+        TextBox.SetText(new string(chars));
+    }
+
+    // Words from the one-line layout; gaps[k] is the space to break at after word k.
+    private int[] Breaks(string text, float room, bool keepStyled, out List<int> gaps) {
+        var starts = new List<float>();
+        var ends = new List<float>();
+        gaps = new List<int>();
+        // breaks after a sentence or before a parenthesis read best
+        var preferred = new List<bool>();
+        var sentenceEnd = false;
+        var gap = -1;
+        var styled = 0;
+        for (var i = 0; i < text.Length; i++) {
+            var c = TextBox.GetCharacterMetaData(i);
+            if (c.type == CharType.Style) {
+                if (text[i] == '<') {
+                    styled = i + 1 < text.Length && text[i + 1] == '/' ? Math.Max(0, styled - 1) : styled + 1;
+                }
+
+                continue;
+            }
+
+            if (c.type == CharType.Whitespace) {
+                if (styled == 0 || !keepStyled) {
+                    gap = i;
+                }
+
+                continue;
+            }
+
+            var ch = text[i];
+            if (gap >= 0 || starts.Count == 0) {
+                if (starts.Count > 0) {
+                    gaps.Add(gap);
+                    preferred.Add(sentenceEnd || ch == '(');
+                }
+
+                starts.Add(c.positionInBox.x);
+                ends.Add(0f);
+            }
+
+            ends[ends.Count - 1] = c.After;
+            // a closing paren or quote after the punctuation still ends the sentence
+            sentenceEnd = ch == '.' || ch == '!' || ch == '?' || (sentenceEnd && (ch == ')' || ch == '"' || ch == '\''));
+            gap = -1;
+        }
+
+        return RandomizerLineBalance.Breaks(starts.ToArray(), ends.ToArray(), room, preferred.ToArray());
     }
 
     // prefix numbers are written with invariant decimals, whatever the player's locale

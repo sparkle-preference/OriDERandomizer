@@ -11,21 +11,21 @@ public static class RandomizerHints {
 
     // shown at every hint level; one copy so the two lists can't drift
     private static readonly List<StringMaker> CommonTips = new List<StringMaker> {
-        () => "Extra Double Jump lets you jump an additional time in the air.\nIt requires $Double Jump$ and stacks with #Triple Jump# in the *Blue* Ability Tree\n" + GlossaryNote,
-        () => "Extra Air Dash lets you dash an additional time in the air.\nIt requires $Dash$ and the ability #Air Dash#\n" + GlossaryNote,
-        () => "Health Regeneration restores your Health slowly over time\n" + GlossaryNote,
-        () => "Energy Regeneration restores your Energy slowly over time\n" + GlossaryNote,
-        () => "Charge Dash Efficiency halves the Energy cost of #Charge Dash#\n" + GlossaryNote,
-        () => "Spirit Light Efficiency grants 100% increased experience from all sources.\nIt stacks (additively) with #Spirit Efficiency# and #Spirit Potency#\n" + GlossaryNote,
+        () => "Extra Double Jump lets you jump an additional time in the air. It requires $Double Jump$ and stacks with #Triple Jump# in the *Blue* Ability Tree " + GlossaryNote,
+        () => "Extra Air Dash lets you dash an additional time in the air. It requires $Dash$ and the ability #Air Dash# " + GlossaryNote,
+        () => "Health Regeneration restores your Health slowly over time " + GlossaryNote,
+        () => "Energy Regeneration restores your Energy slowly over time " + GlossaryNote,
+        () => "Charge Dash Efficiency halves the Energy cost of #Charge Dash# " + GlossaryNote,
+        () => "Spirit Light Efficiency grants 100% increased experience from all sources. It stacks (additively) with #Spirit Efficiency# and #Spirit Potency# " + GlossaryNote,
         () => "Join the Ori community at orirando.com/discord",
         () => "Use the Logic Helper map filter to check which pickups are currently in logic",
         () => "Some enemies are immune to some spikes, allowing them to be lured surprising distances",
         () => "The top of the Ginso escape will always teleport you to Thornfelt Swamp",
         () => "In @Mount Horu@, half of the rooms (L1, L2, L4, and R2) require *Stomp* to complete.",
         () => Randomizer.OpenMode ? "In the #Forlorn Ruins#, there are 5 pickups reachable from the teleporter just by using the orb." : null,
-        () => "Tired of seeing these tips while you warp?\nOpen Settings -> Rando UI -> Warping Tips -> Disabled",
+        () => "Tired of seeing these tips while you warp? Open Settings -> Rando UI -> Warping Tips -> Disabled",
         () => "Warping is the perfect time to stretch your hands. Try it now!",
-        () => BingoController.Active ? "Every bingo square has help text explaining how it works in detail!\nView it by clicking the ? in the bottom left of the square" : null
+        () => BingoController.Active ? "Every bingo square has help text explaining how it works in detail! View it by clicking the ? in the bottom left of the square" : null
     };
 
     public static List<StringMaker> NewPlayerTips = new List<StringMaker> {
@@ -39,15 +39,15 @@ public static class RandomizerHints {
         () => (RandomizerSettings.Controls.DoubleBash.Value == RandomizerSettings.DoubleBashMode.Tap ? "Tap" : "Hold") + " [[Double Bash]] while Bashing to *Double Bash*",
         () => "In addition to Skills and World Events, #Sense# will also help you find some teleporters! (Valley, Sorrow, and all three dungeons)",
         () => "Warmth Returned is the only pickup in the game that has no effect",
-        () => "After picking up the upper Blackroot orb, you can immediately put it down and go back across the lower path instead of waiting for the platforms above,\nor even warp back to Sunken Glades! The orb will come find Ori anywhere in upper Blackroot",
+        () => "After picking up the upper Blackroot orb, you can immediately put it down and go back across the lower path instead of waiting for the platforms above, or even warp back to Sunken Glades! The orb will come find Ori anywhere in upper Blackroot",
         () => "There are mapstone pedestals in every zone except Ginso and Misty",
         () => "Rekindle can be used to skip some cutscenes, including the ones in Swamp where Gumo shuts a door in your face and activates deadly lasers",
         () => "Despite its name, the Swamp Teleporter is actually more useful for accessing Hollow Grove and the Ginso Tree",
         () => "Despite the name, #Charge Dash# doesn't actually have a charge time. Or a cooldown. Nyooooooom! (It does require $Dash$, though.)",
         () => "Turning in mapstones at mapstone pedestals grants pickups based on how many you've turned in, not where you do it",
         () => "The item pool contains two extra mapstones, just in case",
-        () => "The #Forlorn# Escape grants a pickup right at the start. (Sometimes it's $Glide$!)\nYou can warp out and come back to finish the escape later, so it's worth starting if you can reach it, even if you can't finish it with what you have",
-        () => "Every death is a lesson!\n(Sometimes the lessons are things like \"I should save more\" and \"That frog deals FIVE damage???\")",
+        () => "The #Forlorn# Escape grants a pickup right at the start. (Sometimes it's $Glide$!) You can warp out and come back to finish the escape later, so it's worth starting if you can reach it, even if you can't finish it with what you have",
+        () => "Every death is a lesson! (Sometimes the lessons are things like \"I should save more\" and \"That frog deals FIVE damage???\")",
         () => "The vanilla Glide location is considered a skill tree by the randomizer, even though it is actually a feather",
 
     }.Concat(CommonTips).ToList();
