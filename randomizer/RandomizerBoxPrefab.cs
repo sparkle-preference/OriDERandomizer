@@ -184,10 +184,6 @@ public class RandomizerBoxPrefab : MonoBehaviour {
             return;
         }
 
-        if (!Characters.Sein || Characters.Sein.IsSuspended) {
-            return;
-        }
-
         if (Box.BoxNumber < 0) {
             return;
         }

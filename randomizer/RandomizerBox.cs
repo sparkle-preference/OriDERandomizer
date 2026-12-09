@@ -587,6 +587,8 @@ public static class RandomizerBoxes {
 
     public static List<int> CollectEachUpdate = [];
 
+    private static bool _ticking;
+
     private static bool _updateLast;
 
     // each moved box's offset from where its line puts it, in hundredths; saved with the box data
@@ -720,15 +722,16 @@ public static class RandomizerBoxes {
     }
 
     public static void FixedUpdate() {
-        if (!Characters.Sein || Characters.Sein.IsSuspended) {
-            ActiveThisTick.Clear();
-            return;
-        }
+        // Due to script update order, Sein might get enabled between collisions & our fixed update.
+        // Therefore, we also need to skip an additional tick when (re)starting.
+        var wasTicking = _ticking;
+        _ticking = Characters.Sein && Characters.Sein.Active && !Characters.Sein.IsSuspended;
 
         // Unity update order each frame is FixedUpdate -> Collisions -> FixedUpdate -> ... -> Collisions -> Update
         // So if the last called function was Update, no (physics) tick could have happened yet.
         // Additionally, FixedUpdate must be called at the start of Update to process the last physics tick.
-        if (_updateLast) {
+        if (_updateLast || !_ticking || !wasTicking) {
+            ActiveThisTick.Clear();
             _updateLast = false;
             return;
         }
@@ -801,7 +804,7 @@ public static class RandomizerBoxes {
             }
         }
 
-        if (!Characters.Sein || Characters.Sein.IsSuspended) {
+        if (!_ticking) {
             return;
         }
 
