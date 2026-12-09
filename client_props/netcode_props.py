@@ -379,10 +379,15 @@ def http_find(url):
 class FoundWire(unittest.TestCase):
     """One find as the ws body and the http request carry it, read back the way the server's handlers read each."""
 
-    def sent_find(self, ws, kind, id):
+    def sent_find(self, ws, kind, id, sent_from="Glades"):
+        """The find as sent, with Ori in sent_from by the time it goes out."""
         fresh(ws=ws)
         B.call("NetGlue.Enqueue", kind, id, 4242)
-        look = B.call("NetGlue.Step", 0.0)
+        B.set("RandomizerStatsManager.Zone", sent_from)
+        try:
+            look = B.call("NetGlue.Step", 0.0)
+        finally:
+            B.set("RandomizerStatsManager.Zone", "Glades")
         if ws:
             from ws import _qs
             token, qs, coords, kind, id = [f for f in look["sent"] if f.startswith("found:")][0][len("found:"):].split("|", 4)
@@ -398,6 +403,10 @@ class FoundWire(unittest.TestCase):
         want = (4242, kind, cleaned(id), "Glades")
         self.assertEqual(self.sent_find(True, kind, id), want)
         self.assertEqual(self.sent_find(False, kind, id), want)
+
+    def test_a_find_sent_late_names_the_zone_it_was_found_in(self):
+        for ws in (True, False):
+            self.assertEqual(self.sent_find(ws, "EX", "15", sent_from="moonGrotto")[3], "Glades", ws)
 
 
 class DataAgreement(unittest.TestCase):
