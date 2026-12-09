@@ -378,8 +378,9 @@ Enhanced mode -- April Fools :)
 4081 - Time since last pickup
 4082 - Longest drought
 4083 - Longest drought end time
-4084 - RTA start, seconds since 2020-01-01 UTC
-4085 - RTA start, millisecond part
+4084 - RTA anchor, system clock seconds since 2020-01-01 UTC
+4085 - RTA anchor, system clock millisecond part
+4086 - RTA flags (1: approximate, a restart or sleep was bridged by the system clock)
 
 4087 - Warp to Credits Bonus Skill (was 1587)
 4089 - Active Bonus Skill (was 83)
@@ -388,6 +389,10 @@ Enhanced mode -- April Fools :)
 4091 - (Archipelago) DeathLink linked deaths
 4092 - (Archipelago) DeathLink last seen token
 4093 - Entrance doors used (bitfield, RandomizerEntrances.Doors order; sent in the tick as ent=)
+4094 - RTA anchor, Stopwatch timestamp low 32 bits
+4095 - RTA anchor, Stopwatch timestamp high 32 bits
+4096 - RTA at the anchor, seconds
+4097 - RTA at the anchor, millisecond part
 
 4098 - Bingo won (the server's win: signal arrived)
 4099 - Finished Horu Escape

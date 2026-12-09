@@ -263,7 +263,7 @@ public static class RandomizerStatsManager {
     // and the seconds at the title count toward it.
     public static void OnReturnToMenu() {
         // a New Game left before Ori appeared has no save to stamp; the next slot keeps its own start
-        RtaPending = -1;
+        RtaPendingUtc = -1;
         try {
             inc(Reloads, 1);
             MenuCache = new Dictionary<int, int>();
@@ -336,10 +336,12 @@ public static class RandomizerStatsManager {
                 inc(Time, CachedTime);
                 inc(Time + Offsets[CurrentZone()], CachedTime);
                 CachedTime = 0;
-                if (RtaPending >= 0) {
-                    set(RtaStartSeconds, (int)(RtaPending / 1000));
-                    set(RtaStartMillis, (int)(RtaPending % 1000));
-                    RtaPending = -1;
+                if (RtaPendingUtc >= 0) {
+                    WriteRtaAnchor(RtaPendingUtc, RtaPendingTicks, 0, 0);
+                    RtaPendingUtc = -1;
+                } else {
+                    bool approx;
+                    RtaNow(true, out approx);
                 }
             } catch (Exception e) {
                 Randomizer.LogError("IncTime: " + e.Message);
@@ -644,9 +646,11 @@ public static class RandomizerStatsManager {
             case 1:
                 var ppm_max = get(PPM_max) / 100f;
                 statsPage = "ALIGNLEFTANCHORTOPPADDING_0_2_0_0_PARAMS_16_12_1_";
-                var rta = RtaElapsed();
+                bool approx;
+                var rta = RtaElapsed(out approx);
                 if (rta >= 0) {
-                    statsPage += "\nTime (RTA):				" + FormatMillis(rta);
+                    // on screen * is a color marker, so the page spells it out
+                    statsPage += "\nTime (RTA):				" + FormatMillis(rta) + (approx ? (forFile ? "*" : " (approx.)") : "");
                 }
 
                 statsPage += "\nSaves:					" + get(Saves);
@@ -780,53 +784,85 @@ public static class RandomizerStatsManager {
         ClockCarry = 0;
         ClockLast = System.Diagnostics.Stopwatch.GetTimestamp();
         WriteFromCache = false;
-        RtaPending = RtaNow();
+        RtaPendingUtc = UtcMs();
+        RtaPendingTicks = System.Diagnostics.Stopwatch.GetTimestamp();
         RtaFinish = -1;
     }
 
     public static void Finish() {
         IncTime(true);
-        var start = RtaStart();
-        if (Active && start >= 0) {
-            RtaFinish = RtaNow() - start;
+        if (Active) {
+            RtaFinish = RtaNow(true, out RtaFinishApprox);
         }
 
         Active = false;
         WriteStatsFile();
     }
 
-    private static long RtaNow() {
+    private static long UtcMs() {
         return (DateTime.UtcNow - RtaEpoch).Ticks / TimeSpan.TicksPerMillisecond;
     }
 
-    // ms after RtaEpoch that New Game was pressed, or -1 for a run begun on an older build
-    private static long RtaStart() {
-        if (RtaPending >= 0) {
-            return RtaPending;
-        }
-
-        if (!Characters.Sein) {
+    // RTA in ms, or -1 with no start. Stopwatch time since the anchor, which spans game restarts; when it
+    // can't (a reboot, or a sleep it didn't count) the system clock bridges the gap, the run is marked
+    // approximate, and with rebase the anchor moves to now so Stopwatch time carries on from here.
+    private static long RtaNow(bool rebase, out bool approx) {
+        approx = false;
+        var ticks = System.Diagnostics.Stopwatch.GetTimestamp();
+        var utc = UtcMs();
+        long anchorUtc, anchorTicks, anchorRta;
+        if (RtaPendingUtc >= 0) {
+            anchorUtc = RtaPendingUtc;
+            anchorTicks = RtaPendingTicks;
+            anchorRta = 0;
+        } else if (Characters.Sein && get(RtaAnchorSeconds) > 0) {
+            anchorUtc = get(RtaAnchorSeconds) * 1000L + get(RtaAnchorMillis);
+            anchorTicks = ((long)get(RtaTicksHigh) << 32) | (uint)get(RtaTicksLow);
+            anchorRta = get(RtaSeconds) * 1000L + get(RtaMillis);
+            approx = (get(RtaFlags) & RtaApprox) != 0;
+        } else {
             return -1;
         }
 
-        var seconds = get(RtaStartSeconds);
-        return seconds > 0 ? seconds * 1000L + get(RtaStartMillis) : -1;
+        var byClock = utc - anchorUtc;
+        var byTicks = (ticks - anchorTicks) * 1000 / System.Diagnostics.Stopwatch.Frequency;
+        if (anchorTicks != 0 && ticks >= anchorTicks && Math.Abs(byTicks - byClock) <= RtaTolerance) {
+            return anchorRta + byTicks;
+        }
+
+        approx = true;
+        var rta = anchorRta + Math.Max(0, byClock);
+        if (rebase && RtaPendingUtc < 0) {
+            WriteRtaAnchor(utc, ticks, rta, get(RtaFlags) | RtaApprox);
+        }
+
+        return rta;
+    }
+
+    private static void WriteRtaAnchor(long utc, long ticks, long rta, int flags) {
+        set(RtaAnchorSeconds, (int)(utc / 1000));
+        set(RtaAnchorMillis, (int)(utc % 1000));
+        set(RtaTicksLow, (int)ticks);
+        set(RtaTicksHigh, (int)(ticks >> 32));
+        set(RtaSeconds, (int)(rta / 1000));
+        set(RtaMillis, (int)(rta % 1000));
+        set(RtaFlags, flags);
     }
 
     // ms since New Game, finished or not; -1 when there is no start to count from
     public static long RtaSinceStart() {
-        var start = RtaStart();
-        return start < 0 ? -1 : RtaNow() - start;
+        bool approx;
+        return RtaNow(false, out approx);
     }
 
     // live while the run is going, fixed once it finishes; -1 when there is no start to count from
-    private static long RtaElapsed() {
+    private static long RtaElapsed(out bool approx) {
         if (!Active) {
+            approx = RtaFinishApprox;
             return RtaFinish;
         }
 
-        var start = RtaStart();
-        return start < 0 ? -1 : RtaNow() - start;
+        return RtaNow(false, out approx);
     }
 
     public static string FormatMillis(long ms) {
@@ -921,7 +957,7 @@ public static class RandomizerStatsManager {
                 zonePart += paddedLine + "\n";
             }
 
-            var miscPart = GetStatsPage(1).Substring(49);
+            var miscPart = GetStatsPage(1, true).Substring(49);
             var miscLines = new List<string>(miscPart.Split('\n'));
             miscPart = "";
             foreach (var line in miscLines) {
@@ -942,6 +978,11 @@ public static class RandomizerStatsManager {
             }
 
             var statsFile = flagLine + "\n\n" + zonePart + miscPart + "\n" + keyItemPart + goalPart;
+            bool approx;
+            if (RtaElapsed(out approx) >= 0 && approx) {
+                statsFile += "\n* Time (RTA) is approximate: the run spanned a system restart or sleep.\n";
+            }
+
             statsFile = statsFile.Replace("\n", "\r\n");
             File.WriteAllText("stats.txt", statsFile);
         } catch (Exception e) {
@@ -1179,9 +1220,18 @@ public static class RandomizerStatsManager {
     public static int Drought = 4081;
     public static int Drought_max = 4082;
     public static int Drought_max_end = 4083;
-    // seconds after RtaEpoch (an int holds them until 2088), then the millisecond part
-    public static int RtaStartSeconds = 4084;
-    public static int RtaStartMillis = 4085;
+    // RTA anchor: system clock as seconds after RtaEpoch (an int holds them until 2088) + ms,
+    // Stopwatch timestamp in two halves, and the run's RTA at that moment
+    public static int RtaAnchorSeconds = 4084;
+    public static int RtaAnchorMillis = 4085;
+    public static int RtaFlags = 4086;
+    public static int RtaTicksLow = 4094;
+    public static int RtaTicksHigh = 4095;
+    public static int RtaSeconds = 4096;
+    public static int RtaMillis = 4097;
+    public const int RtaApprox = 1;
+    // clock and Stopwatch may drift this far apart (ms) before the gap counts as a restart or sleep
+    private const long RtaTolerance = 10000;
 
     public static int Pickups = 1600;
     public static int LevelUpKills = 1650;
@@ -1209,8 +1259,10 @@ public static class RandomizerStatsManager {
     private static long ClockCarry;
     private static readonly DateTime RtaEpoch = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     // New Game's moment, held until Ori's inventory exists to take it
-    private static long RtaPending = -1;
+    private static long RtaPendingUtc = -1;
+    private static long RtaPendingTicks;
     private static long RtaFinish = -1;
+    private static bool RtaFinishApprox;
     public static bool Active;
     public static bool WriteFromCache;
     public static Dictionary<string, int> KeyItemOffsets;
