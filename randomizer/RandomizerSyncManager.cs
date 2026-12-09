@@ -1134,12 +1134,11 @@ public static class RandomizerSyncManager {
             type = _type;
             id = _id;
             coords = _coords;
+            // read here: a queued report can go out from another zone
+            zone = RandomizerStatsManager.CurrentZone();
         }
 
-        public Pickup(RandomizerAction action, int _coords) {
-            type = action.Action;
-            id = action.ValAsStr();
-            coords = _coords;
+        public Pickup(RandomizerAction action, int _coords) : this(action.Action, action.ValAsStr(), _coords) {
         }
 
         public string CleanedId {
@@ -1155,14 +1154,14 @@ public static class RandomizerSyncManager {
 
         public string GetURL() {
             var url = RootUrl + "/found/" + coords + "/" + type + "/" + Uri.EscapeDataString(CleanedId);
-            url += "?zone=" + Uri.EscapeDataString(RandomizerStatsManager.CurrentZone());
+            url += "?zone=" + Uri.EscapeDataString(zone);
 
             return RequestUrl(url);
         }
 
         // found:<token>|<qs>|<coords>|<kind>|<id>; id last, the server splits at most four times
         public string WsBody(int token) {
-            return "found:" + token + "|zone=" + Uri.EscapeDataString(RandomizerStatsManager.CurrentZone()) + "|" + coords + "|" + type + "|" + CleanedId;
+            return "found:" + token + "|zone=" + Uri.EscapeDataString(zone) + "|" + coords + "|" + type + "|" + CleanedId;
         }
 
         public string id;
@@ -1170,6 +1169,8 @@ public static class RandomizerSyncManager {
         public string type;
 
         public int coords;
+
+        public string zone;
         private string urlGarbage;
     }
 
