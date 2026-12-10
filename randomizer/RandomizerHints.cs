@@ -21,7 +21,7 @@ public static class RandomizerHints {
         () => "Use the Logic Helper map filter to check which pickups are currently in logic",
         () => "Some enemies are immune to some spikes, allowing them to be lured surprising distances",
         () => "The top of the Ginso escape will always teleport you to Thornfelt Swamp",
-        () => "In @Mount Horu@, half of the rooms (L1, L2, L4, and R2) require *Stomp* to complete.",
+        () => "In @Mount Horu@, half of the rooms (L1, L2, L4, and R2) require $Stomp$ to complete.",
         () => Randomizer.OpenMode ? "In the #Forlorn Ruins#, there are 5 pickups reachable from the teleporter just by using the orb." : null,
         () => "Tired of seeing these tips while you warp? Open Settings -> Rando UI -> Warping Tips -> Disabled",
         () => "Warping is the perfect time to stretch your hands. Try it now!",
@@ -30,13 +30,13 @@ public static class RandomizerHints {
 
     public static List<StringMaker> NewPlayerTips = new List<StringMaker> {
         () => "If you're unable to proceed, Warp ([[Warp]]) elsewhere and come back later",
-        () => "*Charge Flame*, *Grenade*, and #Charge Dash# can all break open Blue Walls, Floors, and Petrified Plants. Collectively, these are known as Blue Breakage",
-        () => "*Stomp* has a shockwave that can break some Walls from the side",
+        () => "$Charge Flame$, $Grenade$, and #Charge Dash# can all break open Blue Walls, Floors, and Petrified Plants. Collectively, these are known as Blue Breakage",
+        () => "$Stomp$ has a shockwave that can break some Walls from the side",
         () => "The *Blue* Ability Tree is by far the most important when playing Ori Rando",
-        () => "The @Red@ Ability Tree is rarely worth investing in. (*Stomp*, *Charge Jump*, and #Charge Dash# are extremely effective against enemies)",
+        () => "The @Red@ Ability Tree is rarely worth investing in. ($Stomp$, $Charge Jump$, and #Charge Dash# are extremely effective against enemies)",
         () => "You can Warp ([[Warp]]) to avoid damage from enemies, poison water, or spikes",
         () => "You can Warp ([[Warp]]) out of #Kuro's Nest# to avoid getting chased",
-        () => (RandomizerSettings.Controls.DoubleBash.Value == RandomizerSettings.DoubleBashMode.Tap ? "Tap" : "Hold") + " [[Double Bash]] while Bashing to *Double Bash*",
+        () => (RandomizerSettings.Controls.DoubleBash.Value == RandomizerSettings.DoubleBashMode.Tap ? "Tap" : "Hold") + " [[Double Bash]] while Bashing to Double Bash",
         () => "In addition to Skills and World Events, #Sense# will also help you find some teleporters! (Valley, Sorrow, and all three dungeons)",
         () => "Warmth Returned is the only pickup in the game that has no effect",
         () => "After picking up the upper Blackroot orb, you can immediately put it down and go back across the lower path instead of waiting for the platforms above, or even warp back to Sunken Glades! The orb will come find Ori anywhere in upper Blackroot",
@@ -56,7 +56,7 @@ public static class RandomizerHints {
 
     public static List<StringMaker> MiscTips = new List<StringMaker> {
         () => "Once you've cleared the fog in Misty Woods, you can change the layout by interacting with the orb pedestal",
-        () => "Report bugs and discuss upcoming rando features in the *dev* discord (orirando.com/discord/dev)",
+        () => "Report bugs and discuss upcoming rando features in the dev discord (orirando.com/discord/dev)",
         () => "The Wilhelm frog in upper Valley only spawns if you have the @Sunstone@",
         () => "You can press [[Menu Skip Backwards]] and [[Menu Skip Forwards]] to move through long menus faster, or [[Menu Home]] and [[Menu End]] to jump to either end",
         () => "While she does talk a lot, Enhanced Sein also gives unique hints in some locations",
