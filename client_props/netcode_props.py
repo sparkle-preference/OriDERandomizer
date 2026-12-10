@@ -721,6 +721,7 @@ class BingoWire(unittest.TestCase):
         from seedbuilder.oriparse import get_areas
         locs = get_areas()["locs"]
         source = client_file("bingo/BingoController.cs").decode("utf-8-sig")
+        self.assertEqual(sorted(re.findall(r'IntLocsGoal\.mk\("(Clear\w+)"', source)), sorted(area[0] for area in CLEAR_OUT_AREAS))
         for name, _, names, _, _ in CLEAR_OUT_AREAS:
             counted = re.search(r'IntLocsGoal\.mk\("%s", \d+, new HashSet<int> \{([^}]*)\}' % name, source).group(1)
             keys = [int(locs[loc]["x"]) // 4 * 4 * 10000 + int(locs[loc]["y"]) // 4 * 4 for loc in names]

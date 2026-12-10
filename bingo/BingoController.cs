@@ -1103,8 +1103,6 @@ public static class BingoController {
                 IntLocsGoal.mk("AbilityCellLocs", 2514, new HashSet<int> { -10760004, -1680140, -2080116, -2160176, -2919980, -3520100, -3559936, -4160080, -4600188, -480168, -5119796, -6479528, -6719712, 1759964, 1799708, 2079568, 2519668, 2759624, 3319936, 3359784, 3519820, 3879576, 4079964, 4479568, 4479704, 4559492, 4999892, 5239456, 639888, 6399872, 6999916, 799804, 919908 });
                 IntLocsGoal.mk("ClearDeathGauntlet", 2653, new HashSet<int> { 2999808, 4199828, 3559792, 3359784, 3199820, 3399820 });
                 IntLocsGoal.mk("ClearSpiderLake", 2654, new HashSet<int> { 1839836, 1719892, 2599880, 2719900 });
-                IntLocsGoal.mk("ClearOuterSwamp", 2655, new HashSet<int> { 6999916, 6159900, 5799932, 5119900, 6639952, 4999892 });
-                IntLocsGoal.mk("ClearInnerSwamp", 2656, new HashSet<int> { 6359836, 7599824, 6839792, 7639816, 7959788, 7679852, 7199904 });
                 IntGoal.mk("LightLanterns", 2515);
                 IntGoal.mk("SpendPoints", 80, 1);
                 IntGoal.mk("GainExperience", 2516, 3);

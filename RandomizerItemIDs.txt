@@ -298,8 +298,6 @@ Enhanced mode -- April Fools :)
 2652 - Bingo: finished the Forlorn escape without taking damage
 2653 - Bingo: Death Gauntlet pickups collected
 2654 - Bingo: Spider Lake pickups collected
-2655 - Bingo: Outer Swamp pickups collected
-2656 - Bingo: Inner Swamp pickups collected
 
 === Begin Persists Through Death Zone ===
 4000 - Deaths everywhere
