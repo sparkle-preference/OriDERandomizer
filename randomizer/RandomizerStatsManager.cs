@@ -829,10 +829,11 @@ public static class RandomizerStatsManager {
             return anchorRta + byTicks;
         }
 
-        approx = true;
+        // a start with no Stopwatch half was stamped by the clock alone, so the clock's time since is no gap
+        approx |= anchorTicks != 0;
         var rta = anchorRta + Math.Max(0, byClock);
         if (rebase && RtaPendingUtc < 0) {
-            WriteRtaAnchor(utc, ticks, rta, get(RtaFlags) | RtaApprox);
+            WriteRtaAnchor(utc, ticks, rta, get(RtaFlags) | (approx ? RtaApprox : 0));
         }
 
         return rta;
