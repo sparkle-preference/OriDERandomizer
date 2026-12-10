@@ -803,9 +803,8 @@ public static class RandomizerStatsManager {
         return (DateTime.UtcNow - RtaEpoch).Ticks / TimeSpan.TicksPerMillisecond;
     }
 
-    // RTA in ms, or -1 with no start. Stopwatch time since the anchor, which spans game restarts; when it
-    // can't (a reboot, or a sleep it didn't count) the system clock bridges the gap, the run is marked
-    // approximate, and with rebase the anchor moves to now so Stopwatch time carries on from here.
+    // RTA in ms, or -1 with no start: Stopwatch time since the anchor, or the clock's across a gap the
+    // Stopwatch missed, which marks the run approximate; rebase then moves the anchor to now.
     private static long RtaNow(bool rebase, out bool approx) {
         approx = false;
         var ticks = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1220,8 +1219,7 @@ public static class RandomizerStatsManager {
     public static int Drought = 4081;
     public static int Drought_max = 4082;
     public static int Drought_max_end = 4083;
-    // RTA anchor: system clock as seconds after RtaEpoch (an int holds them until 2088) + ms,
-    // Stopwatch timestamp in two halves, and the run's RTA at that moment
+    // RTA anchor: clock seconds after RtaEpoch (an int lasts until 2088) + ms, Stopwatch halves, RTA then
     public static int RtaAnchorSeconds = 4084;
     public static int RtaAnchorMillis = 4085;
     public static int RtaFlags = 4086;
