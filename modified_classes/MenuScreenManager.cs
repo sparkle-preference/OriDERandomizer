@@ -359,6 +359,8 @@ public class MenuScreenManager : Suspendable {
         }
 
         if (GameMapUI.Instance) {
+            // the map turns world rendering off while it covers the screen and only turns it back on as it fades out
+            UberPostProcess.Instance.DoRender = true;
             InstantiateUtility.Destroy(GameMapUI.Instance.gameObject);
         }
     }

@@ -85,7 +85,12 @@ Winners:	Team StoryTime (Dedew and Covert_Muffin)
     }
 
     public static void Tick() {
-        if (Scenes.Manager.CurrentScene.Scene != "creditsScreen") {
+        var scene = Scenes.Manager.CurrentScene;
+        if (scene == null) {
+            return;
+        }
+
+        if (scene.Scene != "creditsScreen") {
             End();
             return;
         }
@@ -110,14 +115,14 @@ Winners:	Team StoryTime (Dedew and Covert_Muffin)
     }
 
     public static void End() {
+        Randomizer.CreditsActive = false;
         if (!CreditsDone) {
             CreditsDone = true;
             Credits.Clear();
-            Randomizer.CreditsActive = false;
         }
     }
 
     public static int NextCreditCountdown;
     public static bool CreditsDone;
-    public static List<KeyValuePair<string, int>> Credits;
+    public static List<KeyValuePair<string, int>> Credits = new List<KeyValuePair<string, int>>();
 }
