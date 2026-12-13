@@ -14,9 +14,14 @@ public static class RandomizerEnemies {
     // the seed's //Enemies= line (seedbuilder/enemyopts.py); absent keys mean these
     public static string HpMode = "zone";        // zone, vanilla, or "lo-hi"
     public static string DmgMode = "zone";
+    public static string RespawnMode = "vanilla"; // vanilla, or "lo-hi" times each spot's own timer
+
+    // a sped-up respawn never comes sooner than this, unless the spot's own timer already did
+    public static float RespawnFloor = 10f;
 
     public static void ResetOptions() {
         HpMode = DmgMode = "zone";
+        RespawnMode = "vanilla";
         s_table = null;
         s_mults = null;
     }
@@ -33,6 +38,7 @@ public static class RandomizerEnemies {
             switch (key) {
                 case "hp": HpMode = value; break;
                 case "dmg": DmgMode = value; break;
+                case "respawn": RespawnMode = value; break;
             }
         }
     }
@@ -121,6 +127,20 @@ public static class RandomizerEnemies {
         }
 
         return zone;
+    }
+
+    public static float RespawnDelay(RespawningPlaceholder target) {
+        return RespawnDelay(target.RespawnTime, target.MoonGuid.ToString());
+    }
+
+    // the spot's own timer times its seeded draw, capped at that timer and floored at RespawnFloor
+    public static float RespawnDelay(float own, string guid) {
+        if (!Active || RespawnMode == "vanilla") {
+            return own;
+        }
+
+        var sped = own * ModeFactor(RespawnMode, 1f, guid + "|respawn");
+        return Mathf.Max(Mathf.Min(sped, own), Mathf.Min(RespawnFloor, own));
     }
 
     private class Kind {
@@ -501,9 +521,11 @@ public static class RandomizerEnemies {
             var now = entity == null ? (target.EntityIsDead ? "dead" : "unspawned")
                 : string.Format("{0} at ({1:0.0},{2:0.0}) hp {3}/{4}", entity.name, entity.transform.position.x, entity.transform.position.y,
                     entity.DamageReciever.Health, entity.DamageReciever.MaxHealth);
-            lines.Add(string.Format("{0} ({1:0.0},{2:0.0}) r{3:0} -> {4} | {5}", own == null ? "?" : own.name, pos.x, pos.y, target.transform.eulerAngles.z,
+            var respawn = RespawnMode == "vanilla" || !target.RespawnOnTimeout || target.RespawnTime == 0f ? ""
+                : string.Format(" respawn {0:0.0}/{1:0}s", RespawnDelay(target), target.RespawnTime);
+            lines.Add(string.Format("{0} ({1:0.0},{2:0.0}) r{3:0} -> {4}{5} | {6}", own == null ? "?" : own.name, pos.x, pos.y, target.transform.eulerAngles.z,
                 variant == null ? "vanilla" : variant.Prefab + " #" + variant.Index + " x" + string.Join("/", Array.ConvertAll(Factors(target, variant), f => f.ToString("0.00"))) +
-                (Template(variant.Prefab) == null ? " (waiting)" : ""), now));
+                (Template(variant.Prefab) == null ? " (waiting)" : ""), respawn, now));
         }
 
         return string.Join("\n", lines.ToArray());

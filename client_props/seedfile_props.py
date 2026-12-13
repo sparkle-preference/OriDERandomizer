@@ -262,6 +262,7 @@ def meta_truth(f, text):
     opts = ([enemyopts.parse_meta(l) for l in lines if l.startswith(enemyopts.META_PREFIX)] or [{}])[-1]
     return {"SeedFormat": SEED_FORMAT, "PlayerCount": f["players"],
             "HpMode": opts.get("hp", "zone").lower(), "DmgMode": opts.get("dmg", "zone").lower(),
+            "RespawnMode": opts.get("respawn", "vanilla").lower(),
             "Rolls": table_of(rolls[-1]) if rolls else None, "KeyTiers": tiers[-1] if tiers else None}
 
 
@@ -273,6 +274,7 @@ def table_of(rolls):
 def meta_now():
     return {"SeedFormat": B.get("Randomizer.SeedFormat"), "PlayerCount": B.get("Randomizer.PlayerCount"),
             "HpMode": B.get("RandomizerEnemies.HpMode"), "DmgMode": B.get("RandomizerEnemies.DmgMode"),
+            "RespawnMode": B.get("RandomizerEnemies.RespawnMode"),
             "Rolls": B.call("SeedfileGlue.Rolls"), "KeyTiers": B.get("RandomizerLocationManager.KeyTiers")}
 
 
@@ -1155,6 +1157,30 @@ class EnemyLines(unittest.TestCase):
             mode = want.get(key, "zone")
             self.assertEqual(B.get("RandomizerEnemies." + static), mode)
             self.assertScales(mode, scale(mode))
+        self.assertEqual(B.get("RandomizerEnemies.RespawnMode"), want.get("respawn", "vanilla"))
+
+    @settings(max_examples=examples(80))
+    @given(st.tuples(st.floats(0.25, 1), st.floats(0.25, 1)).map(lambda t: "%g-%g" % tuple(sorted(t))),
+           st.one_of(st.sampled_from([3.0, 7.0, 10.0, 15.0, 60.0, 90.0]), st.floats(0.5, 600)), S.seed_strings)
+    def test_a_respawn_range_only_speeds_up_and_stops_at_ten_seconds(self, mode, own, seed):
+        B.call("SeedfileGlue.Reset")
+        B.set("Randomizer.SeedMeta", "Standard|" + seed)
+        self.assertIsNone(B.call("SeedfileGlue.Line", "//Enemies=respawn=" + mode))
+        B.set("RandomizerEnemies.Active", True)
+        got = B.call("RandomizerEnemies.RespawnDelay", own, "guid")
+        lo, hi = (float(x) for x in mode.split("-"))
+        floor, tol = min(10.0, own), 1e-4 * own
+        self.assertTrue(max(own * lo, floor) - tol <= got <= max(own * hi, floor) + tol, (mode, own, got))
+        self.assertEqual(B.call("RandomizerEnemies.RespawnDelay", own, "guid"), got)
+        B.set("RandomizerEnemies.Active", False)
+        self.assertAlmostEqual(B.call("RandomizerEnemies.RespawnDelay", own, "guid"), own, delta=tol)
+
+    def test_a_seed_without_respawn_keeps_vanilla_timers(self):
+        B.call("SeedfileGlue.Reset")
+        self.assertIsNone(B.call("SeedfileGlue.Line", "//Enemies=hp=0.5-2;dmg=0.5-2;flyingfish=on;shootercap=off"))
+        B.set("RandomizerEnemies.Active", True)
+        self.assertEqual(B.get("RandomizerEnemies.RespawnMode"), "vanilla")
+        self.assertEqual(B.call("RandomizerEnemies.RespawnDelay", 60.0, "guid"), 60.0)
 
     def assertScales(self, mode, factor):
         """ModeFactor at zone strength 2: 2 for zone, 1 for vanilla, within 2*lo..2*hi for a range."""

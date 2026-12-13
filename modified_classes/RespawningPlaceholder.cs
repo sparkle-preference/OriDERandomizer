@@ -117,7 +117,7 @@ public abstract class RespawningPlaceholder : SaveSerialize, ISuspendable, IDyna
 
     public void OnDeath(Damage damage) {
         if (this.RespawnOnTimeout && this.RespawnTime != 0f) {
-            this.m_respawnTime = GameController.Instance.GameTime + this.RespawnTime;
+            this.m_respawnTime = GameController.Instance.GameTime + RandomizerEnemies.RespawnDelay(this);
             this.m_needsToRespawn = true;
         }
         this.m_isKilled = true;
