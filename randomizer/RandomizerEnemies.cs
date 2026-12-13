@@ -246,6 +246,13 @@ public static class RandomizerEnemies {
         if (variant.Kind.Name == "Elementals" && ownKind != null && ownKind.Name == "Spiders") {
             entity.transform.localScale *= StandInScale;
             Pace(entity, StandInPace);
+            // a beam draws its length in local units but hits in world units, so only its width shrinks
+            var rock = entity as FloatingRockLaserEnemy;
+            if (rock != null) {
+                rock.Laser.transform.localScale /= StandInScale;
+                var beam = rock.Laser.LaserBeam.BeamLenghtScaleTransform;
+                beam.localScale = Vector3.Scale(beam.localScale, new Vector3(StandInScale, 1f, 1f));
+            }
         }
 
         // the root turns too: enemies find the player through it (PositionToPlayerPosition), and it carries the hitbox
