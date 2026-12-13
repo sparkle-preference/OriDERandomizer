@@ -22,8 +22,8 @@ public static class BingoEnemyKinds {
         { "iceSlugEnemy", "Slimes" },
         { "starSlugEnemy", "Slimes" },
         { "armouredRammingEnemy", "Rhinos" },
-        // a broken shell swaps the rhino for an unarmored copy, which keeps Unity's clone name
-        { "rammingEnemy(Clone)", "Rhinos" },
+        // a broken shell swaps the rhino for this unarmored copy
+        { "rammingEnemy", "Rhinos" },
         { "jumpShootSharkEnemy", "Sharks" },
         { "jumpShootSharkEnemyFire", "Sharks" },
         { "floatTurretEnemyFire", "Elementals" },
@@ -40,8 +40,9 @@ public static class BingoEnemyKinds {
         { "mortarWormFireEnemy", "Spitters" },
     };
 
+    // swarms, their splits and unshelled rhinos keep Unity's clone suffix
     public static string KindOf(Entity entity) {
         string kind;
-        return entity != null && ByName.TryGetValue(entity.name, out kind) ? kind : null;
+        return entity != null && ByName.TryGetValue(entity.name.Replace("(Clone)", ""), out kind) ? kind : null;
     }
 }
