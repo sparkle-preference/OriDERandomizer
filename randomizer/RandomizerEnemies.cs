@@ -260,7 +260,7 @@ public static class RandomizerEnemies {
         var pose = new[] { t.position, t.eulerAngles, t.localScale };
         if (maker != target) {
             t.position = target.transform.position + (spot == "shark" && Takes(variant.Kind, "air") ? Vector3.up * SharkLift : Vector3.zero);
-            t.rotation = !variant.Kind.Clings ? Quaternion.identity : ownKind.Clings ? target.transform.rotation : Quaternion.Euler(0f, 0f, gravity);
+            t.rotation = !variant.Kind.Clings ? Quaternion.identity : ownKind.Clings ? Upright(target.transform) : Quaternion.Euler(0f, 0f, gravity);
             Vector3 toward;
             if (spot == "water" && variant.Kind.Clings && SurfaceNear(target.transform.position, WaterReach, out toward)) {
                 t.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(toward.y, toward.x) * Mathf.Rad2Deg + 90f);
@@ -791,13 +791,18 @@ public static class RandomizerEnemies {
             return own.Name == "Fish" ? "water" : own.Name == "Sharks" ? "shark" : own.Name == "Rhinos" ? "rhino" : Takes(own, "air") ? "air" : "floor";
         }
 
-        var angle = Mathf.DeltaAngle(0f, target.transform.eulerAngles.z);
+        var angle = Mathf.DeltaAngle(0f, Upright(target.transform).eulerAngles.z);
         if (Mathf.Abs(angle) <= 30f) {
             return "floor";
         }
 
         gravity = angle;
         return Mathf.Abs(angle) >= 150f ? "roof" : "wall";
+    }
+
+    // a negative y scale turns the surface 180; facing still reads x scale alone, as vanilla's FaceLeft does
+    private static Quaternion Upright(Transform t) {
+        return t.lossyScale.y < 0f ? t.rotation * Quaternion.Euler(0f, 0f, 180f) : t.rotation;
     }
 
     private static void Load() {
