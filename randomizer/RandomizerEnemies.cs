@@ -183,6 +183,9 @@ public static class RandomizerEnemies {
     // how far a clinger looks for the surface its spot faces
     public static float SettleReach = 20f;
 
+    // a slime's sweep starts this far back off its spot: a sweep passes through whatever it starts inside
+    public static float SettleBack = 1f;
+
     // a worm rests this far off its surface, as vanilla's do; lower, its aim test starts underground and it never emerges
     public static float WormLift = 1.9f;
 
@@ -1099,8 +1102,11 @@ public static class RandomizerEnemies {
         var slug = entity as SlugEnemy;
         var body = slug != null ? slug.Movement.GetComponent<Rigidbody>() : null;
         RaycastHit hit;
-        var found = body != null ? body.SweepTest(down, out hit, SettleReach) : LevelHit(entity.transform.position, down, SettleReach, out hit);
+        var back = body != null ? SettleBack : 0f;
+        entity.transform.position -= down * back;
+        var found = body != null ? body.SweepTest(down, out hit, SettleReach + back) : LevelHit(entity.transform.position, down, SettleReach, out hit);
         if (!found) {
+            entity.transform.position += down * back;
             return;
         }
 
