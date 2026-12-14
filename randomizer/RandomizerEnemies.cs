@@ -1519,6 +1519,7 @@ public class RandomizerLedges : MonoBehaviour {
     public static float ZoneHeight = 6f;
 
     private static readonly Dictionary<string, Transform> s_zones = new Dictionary<string, Transform>();
+    private static readonly List<DamageDealer> s_dealers = new List<DamageDealer>();
 
     private float m_half;
     private float m_retry;
@@ -1731,9 +1732,29 @@ public class RandomizerLedges : MonoBehaviour {
     // spikes or lava along a ray, triggers included: what kills a walker that steps there
     private static bool Hazard(Vector3 origin, Vector3 direction, float reach) {
         foreach (var hit in Physics.RaycastAll(origin, direction, reach, ~0, QueryTriggerInteraction.Collide)) {
-            var dealer = hit.collider.GetComponentInParent<DamageDealer>();
-            if (dealer != null && dealer.Activated && !dealer.PlayerOnly && (dealer.DamageType == DamageType.Spikes || dealer.DamageType == DamageType.Lava)
-                && dealer.GetComponentInParent<Entity>() == null) {
+            if (Hurts(hit.collider)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // an active Spikes or Lava dealer that isn't player-only or an enemy's; a harmless dealer can come first on the same object
+    public static bool Hurts(Collider collider) {
+        var nearest = collider.GetComponentInParent<DamageDealer>();
+        if (nearest == null || nearest.GetComponentInParent<Entity>() != null) {
+            return false;
+        }
+
+        nearest.gameObject.GetComponents(s_dealers);
+        foreach (var dealer in s_dealers) {
+            // these deal nothing once Forlorn's gravity is restored
+            if (dealer is DamageDealerUnlessCarryingNightberry && Sein.World.Events.GravityActivated) {
+                continue;
+            }
+
+            if (dealer.Activated && !dealer.PlayerOnly && (dealer.DamageType == DamageType.Spikes || dealer.DamageType == DamageType.Lava)) {
                 return true;
             }
         }
