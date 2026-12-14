@@ -1103,7 +1103,14 @@ public static class RandomizerEnemies {
 
     // clingers have no gravity (slimes drift up off a missing surface), so they start on the surface they face
     private static void Settle(Entity entity) {
-        var down = -entity.transform.up;
+        var slug = entity as SlugEnemy;
+        if (Land(entity, -entity.transform.up) && slug != null) {
+            slug.Movement.gameObject.AddComponent<RandomizerSlugGrip>().Slug = slug;
+        }
+    }
+
+    // a slime's sweep stops at any collider, breakable walls included; a worm's ray sees only the level
+    public static bool Land(Entity entity, Vector3 down) {
         var slug = entity as SlugEnemy;
         var body = slug != null ? slug.Movement.GetComponent<Rigidbody>() : null;
         RaycastHit hit;
@@ -1112,15 +1119,16 @@ public static class RandomizerEnemies {
         var found = body != null ? body.SweepTest(down, out hit, SettleReach + back) : LevelHit(entity.transform.position, down, SettleReach, out hit);
         if (!found) {
             entity.transform.position += down * back;
-            return;
+            return false;
         }
 
         entity.transform.position += down * (hit.distance - (entity is MortarWormEnemy ? WormLift : 0f));
         if (slug != null) {
             RandomizerSlugGrip.FloorNormal.SetValue(slug.Movement, hit.normal);
             entity.transform.eulerAngles = new Vector3(0f, 0f, MoonMath.Angle.AngleFromVector(Vector3.Cross(Vector3.back, hit.normal)));
-            slug.Movement.gameObject.AddComponent<RandomizerSlugGrip>().Slug = slug;
         }
+
+        return true;
     }
 
     // ShootingSpiderPlaceholder.Instantiate without a rope: it hovers instead of hanging
@@ -1858,7 +1866,7 @@ public class RandomizerEnemyGrip : MonoBehaviour {
     }
 }
 
-// A rolled slime's spot has no enemy stoppers: this turns it at a lost edge or a hazard.
+// A rolled slime's spot has no enemy stoppers: this turns it at a lost edge or a hazard, and lands it anew when its surface goes.
 public class RandomizerSlugGrip : MonoBehaviour {
     public SlugEnemy Slug;
     public int Turns;
@@ -1881,16 +1889,25 @@ public class RandomizerSlugGrip : MonoBehaviour {
     private readonly List<Bounds> m_sweeps = new List<Bounds>();
     private float m_nextSweep;
     private bool m_touching;
+    private bool m_resting;
     private bool m_held;
+    private bool m_putBack;
     private float m_lost;
+    private Vector3 m_from;
     private Vector3 m_position;
     private Quaternion m_rotation;
     private Vector3 m_normal;
     private int m_hurtMask;
 
+    public void Awake() {
+        m_from = transform.position;
+    }
+
     public void OnCollisionStay(Collision collision) {
         if (RandomizerEnemies.IsLevel(collision.collider)) {
             m_touching = true;
+        } else {
+            m_resting = true;
         }
     }
 
@@ -1898,7 +1915,13 @@ public class RandomizerSlugGrip : MonoBehaviour {
         OnCollisionStay(collision);
     }
 
+    // contacts belong to where the scripts leave it, but are reported once physics has moved it on
     public void FixedUpdate() {
+        Hold();
+        m_from = transform.position;
+    }
+
+    private void Hold() {
         if (Slug == null) {
             Destroy(this);
             return;
@@ -1907,6 +1930,7 @@ public class RandomizerSlugGrip : MonoBehaviour {
         // a suspended slug stands still and may sleep, so lost contact then means nothing
         if (Slug.Movement.IsSuspended) {
             m_touching = false;
+            m_resting = false;
             m_lost = 0f;
             return;
         }
@@ -1926,18 +1950,39 @@ public class RandomizerSlugGrip : MonoBehaviour {
             Slug.Movement.Kickback.Stop();
         }
 
+        var resting = m_resting;
+        m_resting = false;
         if (m_touching) {
             m_touching = false;
             m_held = true;
+            m_putBack = false;
             m_lost = 0f;
-            m_position = transform.position;
+            m_position = m_from;
             m_rotation = transform.rotation;
             m_normal = Slug.Movement.Up;
             return;
         }
 
+        // until it first touches level it keeps to what it settled on (a breakable wall, say), and lands anew once that's gone
+        if (!m_held && resting) {
+            m_lost = 0f;
+            return;
+        }
+
         m_lost += Time.fixedDeltaTime;
-        if (!m_held || m_lost < LostTime) {
+        if (m_lost < LostTime) {
+            return;
+        }
+
+        m_lost = 0f;
+        // put back and touching nothing since: the surface it last touched has moved away (a moving platform)
+        if (m_putBack) {
+            m_held = false;
+            m_putBack = false;
+        }
+
+        if (!m_held) {
+            Reland();
             return;
         }
 
@@ -1946,8 +1991,23 @@ public class RandomizerSlugGrip : MonoBehaviour {
         FloorNormal.SetValue(Slug.Movement, m_normal);
         Slug.Movement.Kickback.Stop();
         Slug.FaceLeft = !Slug.FaceLeft;
-        m_lost = 0f;
+        m_putBack = true;
         Turns++;
+    }
+
+    // straight down, as its own up is still the lost surface's; a landing that puts its hurtbox on a hazard is undone
+    private void Reland() {
+        var t = Slug.transform;
+        var position = t.position;
+        var rotation = t.rotation;
+        var normal = Slug.Movement.Up;
+        Vector3 center;
+        float radius;
+        if (RandomizerEnemies.Land(Slug, Vector3.down) && Hurtbox(out center, out radius) && Hazard(center, radius)) {
+            t.position = position;
+            t.rotation = rotation;
+            FloorNormal.SetValue(Slug.Movement, normal);
+        }
     }
 
     // a sweep or hazard it would meet ahead but isn't in now, each tested apart: one it touches unhurt is no reason to turn
@@ -1982,6 +2042,10 @@ public class RandomizerSlugGrip : MonoBehaviour {
         radius = hurt.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.y));
         center = hurt.transform.TransformPoint(hurt.center);
         return true;
+    }
+
+    private bool Hazard(Vector3 center, float radius) {
+        return Swept(center, radius) || Present(center, radius);
     }
 
     private bool Swept(Vector3 center, float radius) {
