@@ -1732,7 +1732,7 @@ public class RandomizerLedges : MonoBehaviour {
     // spikes or lava along a ray, triggers included: what kills a walker that steps there
     private static bool Hazard(Vector3 origin, Vector3 direction, float reach) {
         foreach (var hit in Physics.RaycastAll(origin, direction, reach, ~0, QueryTriggerInteraction.Collide)) {
-            if (Hurts(hit.collider)) {
+            if (Hurts(hit.collider, false)) {
                 return true;
             }
         }
@@ -1740,8 +1740,9 @@ public class RandomizerLedges : MonoBehaviour {
         return false;
     }
 
-    // an active Spikes or Lava dealer that isn't player-only or an enemy's; a harmless dealer can come first on the same object
-    public static bool Hurts(Collider collider) {
+    // an active Spikes or Lava dealer that isn't player-only or an enemy's; a harmless dealer can come first on the same object.
+    // Crush dealers ride moving things, so only a caller that tracks where they are or will be (crush) may count them.
+    public static bool Hurts(Collider collider, bool crush) {
         var nearest = collider.GetComponentInParent<DamageDealer>();
         if (nearest == null || nearest.GetComponentInParent<Entity>() != null) {
             return false;
@@ -1754,7 +1755,8 @@ public class RandomizerLedges : MonoBehaviour {
                 continue;
             }
 
-            if (dealer.Activated && !dealer.PlayerOnly && (dealer.DamageType == DamageType.Spikes || dealer.DamageType == DamageType.Lava)) {
+            var type = dealer.DamageType;
+            if (dealer.Activated && !dealer.PlayerOnly && (type == DamageType.Spikes || type == DamageType.Lava || crush && type == DamageType.Crush)) {
                 return true;
             }
         }
@@ -1856,20 +1858,35 @@ public class RandomizerEnemyGrip : MonoBehaviour {
     }
 }
 
-// A rolled slime that loses its surface goes back to where it last touched and turns: its spot has no enemy stoppers.
+// A rolled slime's spot has no enemy stoppers: this turns it at a lost edge or a hazard.
 public class RandomizerSlugGrip : MonoBehaviour {
     public SlugEnemy Slug;
     public int Turns;
 
     public static float LostTime = 0.25f;
     public static readonly FieldInfo FloorNormal = typeof(TraceGroundMovement).GetField("m_floorNormal", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo Origin = typeof(LegacyTwoPointTransformAnimator).GetField("m_originalLocalPosition", BindingFlags.Instance | BindingFlags.NonPublic);
+    private static readonly FieldInfo Started = typeof(LegacyTwoPointTransformAnimator).GetField("m_transform", BindingFlags.Instance | BindingFlags.NonPublic);
 
+    // how far past its hurtbox a rolled slime looks for a hazard
+    public static float HazardLook = 0.5f;
+
+    // how far and how often it looks for hazards riding two-point platforms
+    public static float SweepReach = 12f;
+    public static float SweepTime = 0.5f;
+
+    private static readonly Collider[] s_near = new Collider[64];
+    private static readonly Collider[] s_wide = new Collider[256];
+
+    private readonly List<Bounds> m_sweeps = new List<Bounds>();
+    private float m_nextSweep;
     private bool m_touching;
     private bool m_held;
     private float m_lost;
     private Vector3 m_position;
     private Quaternion m_rotation;
     private Vector3 m_normal;
+    private int m_hurtMask;
 
     public void OnCollisionStay(Collision collision) {
         if (RandomizerEnemies.IsLevel(collision.collider)) {
@@ -1894,6 +1911,21 @@ public class RandomizerSlugGrip : MonoBehaviour {
             return;
         }
 
+        if (Time.time >= m_nextSweep) {
+            m_nextSweep = Time.time + SweepTime;
+            Sweep();
+        }
+
+        // a kickback carries it along Right by its sign, whichever way it faces
+        var right = Slug.Movement.Right;
+        var kick = Slug.Movement.Kickback.CurrentKickbackSpeed;
+        if (HazardAhead(Slug.FaceLeft ? -right : right)) {
+            Slug.FaceLeft = !Slug.FaceLeft;
+            Slug.Movement.Kickback.Stop();
+        } else if (kick != 0f && HazardAhead(right * Mathf.Sign(kick))) {
+            Slug.Movement.Kickback.Stop();
+        }
+
         if (m_touching) {
             m_touching = false;
             m_held = true;
@@ -1916,6 +1948,95 @@ public class RandomizerSlugGrip : MonoBehaviour {
         Slug.FaceLeft = !Slug.FaceLeft;
         m_lost = 0f;
         Turns++;
+    }
+
+    // a sweep or hazard it would meet ahead but isn't in now, each tested apart: one it touches unhurt is no reason to turn
+    private bool HazardAhead(Vector3 ahead) {
+        Vector3 center;
+        float radius;
+        if (!Hurtbox(out center, out radius)) {
+            return false;
+        }
+
+        var to = center + ahead * HazardLook;
+        return (Swept(to, radius) && !Swept(center, radius)) || (Present(to, radius) && !Present(center, radius));
+    }
+
+    private bool Hurtbox(out Vector3 center, out float radius) {
+        var hurt = Slug.DamageReciever == null ? null : Slug.DamageReciever.GetComponent<SphereCollider>();
+        center = Vector3.zero;
+        radius = 0f;
+        if (hurt == null) {
+            return false;
+        }
+
+        if (m_hurtMask == 0) {
+            for (var layer = 0; layer < 32; layer++) {
+                if (!Physics.GetIgnoreLayerCollision(hurt.gameObject.layer, layer)) {
+                    m_hurtMask |= 1 << layer;
+                }
+            }
+        }
+
+        var scale = hurt.transform.lossyScale;
+        radius = hurt.radius * Mathf.Max(Mathf.Abs(scale.x), Mathf.Abs(scale.y));
+        center = hurt.transform.TransformPoint(hurt.center);
+        return true;
+    }
+
+    private bool Swept(Vector3 center, float radius) {
+        for (var i = 0; i < m_sweeps.Count; i++) {
+            if (m_sweeps[i].SqrDistance(center) < radius * radius) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool Present(Vector3 center, float radius) {
+        var count = Physics.OverlapSphereNonAlloc(center, radius, s_near, m_hurtMask, QueryTriggerInteraction.Collide);
+        for (var i = 0; i < count; i++) {
+            if (RandomizerLedges.Hurts(s_near[i], true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // hazards on two-point platforms nearby, each over its platform's whole travel: a look ahead misses one that comes from beside or behind
+    private void Sweep() {
+        m_sweeps.Clear();
+        Vector3 center;
+        float radius;
+        if (!Hurtbox(out center, out radius)) {
+            return;
+        }
+
+        var count = Physics.OverlapSphereNonAlloc(center, SweepReach, s_wide, m_hurtMask, QueryTriggerInteraction.Collide);
+        for (var i = 0; i < count; i++) {
+            var collider = s_wide[i];
+            var mover = collider.GetComponentInParent<LegacyTwoPointTransformAnimator>();
+            if (mover == null || mover.Target == null || !RandomizerLedges.Hurts(collider, true)) {
+                continue;
+            }
+
+            // the animator's Start sets both; until then the platform still stands at its origin
+            var origin = Started.GetValue(mover) != null ? (Vector3)Origin.GetValue(mover) : mover.transform.localPosition;
+
+            var box = collider.bounds;
+            var sweep = box;
+            sweep.Encapsulate(Moved(box, mover.transform, origin));
+            sweep.Encapsulate(Moved(box, mover.transform, mover.Target.transform.localPosition));
+            m_sweeps.Add(sweep);
+        }
+    }
+
+    // box as it would be with mover at local, which the animator reads in mover's parent space
+    private static Bounds Moved(Bounds box, Transform mover, Vector3 local) {
+        box.center += (mover.parent != null ? mover.parent.TransformPoint(local) : local) - mover.position;
+        return box;
     }
 }
 
