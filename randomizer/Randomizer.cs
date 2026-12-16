@@ -1942,6 +1942,11 @@ public static class Randomizer {
             return;
         }
 
+        if (meta.ToLower().StartsWith("enemymults=")) {
+            RandomizerEnemies.SetMults(meta.Substring("enemymults=".Length));
+            return;
+        }
+
         if (meta.ToLower().StartsWith("keytiers=")) {
             // per-door thresholds for exported-keystone seeds, positional
             // (0 = door absent); a malformed line just disables tiers

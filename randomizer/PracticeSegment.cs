@@ -255,7 +255,7 @@ public class PracticeSegment {
         return table;
     }
 
-    // the segment's own //Enemies= and //EnemyRolls= lines, shared then the variant's; without rolls, vanilla enemies
+    // the segment's own //Enemies=, //EnemyRolls= and //EnemyMults= lines, shared then the variant's; without rolls, vanilla enemies
     public static void UseEnemyLines(BfrpFile file, string variant) {
         RandomizerEnemies.ResetOptions();
         RandomizerEnemies.Reset();
@@ -264,7 +264,7 @@ public class PracticeSegment {
         foreach (var line in lines) {
             var meta = line.StartsWith("//") ? line.Substring(2).Trim() : "";
             var key = meta.ToLower();
-            if (!key.StartsWith("enemies=") && !key.StartsWith("enemyrolls=")) {
+            if (!key.StartsWith("enemies=") && !key.StartsWith("enemyrolls=") && !key.StartsWith("enemymults=")) {
                 continue;
             }
 

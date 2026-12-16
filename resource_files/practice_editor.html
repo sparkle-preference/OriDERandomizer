@@ -124,6 +124,9 @@
   .enemy-where { flex: 1; color: #b8c2cf; }
   .enemy-variant button { padding: 1px 6px; margin: 0 4px; }
   .enemy-variant input[type=number] { width: 60px; }
+  .enemy-mult { white-space: nowrap; color: #b8c2cf; font-size: 0.9em; }
+  .enemy-mult input { width: 44px; }
+  .enemy-mult input.set { border-color: #e0a800; font-weight: 600; }
   .enemy-marker span { display: block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #000; }
   .enemy-marker.sel span { border-color: #fff; }
 </style>
@@ -1944,13 +1947,16 @@
     var doc = { segment: seg, variants: state.variants, name: name === state.name ? '' : name };
     var rolls = enemy.rolls && rollsLine(enemy.rolls);
     if (rolls && rolls !== enemy.loaded) doc.enemyRolls = rolls;
+    // null clears the seed's multipliers; left out, they stay as they are
+    var mults = enemy.mults && multsLine(enemy.mults);
+    if (enemy.mults && mults !== enemy.loadedMults) doc.enemyMults = mults;
     return doc;
   }
   function tidy(b) { delete b.text; delete b.repeat; }
 
   function put(doc, rev) {
     return api('/api/segment', { method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ segment: doc.segment, variants: doc.variants, name: doc.name, enemyRolls: doc.enemyRolls, rev: rev }) });
+      body: JSON.stringify({ segment: doc.segment, variants: doc.variants, name: doc.name, enemyRolls: doc.enemyRolls, enemyMults: doc.enemyMults, rev: rev }) });
   }
   // a rename that failed still saved everything else
   function saved(reply, words) {
@@ -1974,6 +1980,7 @@
     if (!merged) return offerReload();
     merged.name = mine.name;
     merged.enemyRolls = mine.enemyRolls;
+    merged.enemyMults = mine.enemyMults;
     return put(merged, current.rev)
       .then(function (reply) { return saved(reply, 'Saved, keeping the boxes added in the game meanwhile.'); })
       .catch(function (e) { if (e.status === 409) return offerReload(); say('Save failed: ' + e.message, 'bad'); });
@@ -2085,10 +2092,11 @@
   var ROLLS = '//EnemyRolls=';
   var KIND_COLORS = { Bonus: '#bbbbbb', Fronkeys: '#8bc34a', Frogs: '#2e7d32', Slimes: '#9c27b0', Banelings: '#ff5722', DropSlugs: '#795548',
     Worms: '#ff9800', Rhinos: '#b71c1c', Birds: '#03a9f4', Elementals: '#ffeb3b', Swarms: '#78909c', Spiders: '#e91e63', Fish: '#00bcd4', Sharks: '#3f51b5' };
-  var enemy = { info: null, table: null, rolls: null, loaded: null, selected: null, open: {}, groups: {}, markers: [], cache: {} };
+  var MULTS = '//EnemyMults=';
+  var enemy = { info: null, table: null, rolls: null, loaded: null, mults: null, loadedMults: null, selected: null, open: {}, groups: {}, markers: [], cache: {} };
 
   function loadEnemies(info) {
-    enemy.info = info || null; enemy.table = null; enemy.rolls = null; enemy.loaded = null;
+    enemy.info = info || null; enemy.table = null; enemy.rolls = null; enemy.loaded = null; enemy.mults = null; enemy.loadedMults = null;
     drawEnemyMarkers();
     $('enemySection').hidden = !info;
     $('enemyTools').hidden = true; $('enemyList').innerHTML = ''; $('enemyCount').textContent = '';
@@ -2107,7 +2115,10 @@
       var table = prepare(t), rolls = parseRolls(info.rolls, table);
       if (!rolls) { $('enemyNote').textContent = 'This seed\'s //EnemyRolls= line doesn\'t match the enemy table, so enemies can\'t be edited here.'; return; }
       enemy.table = table; enemy.rolls = rolls; enemy.loaded = rollsLine(rolls);
-      $('enemyNote').textContent = 'After Save to game, each enemy changes the next time it spawns.';
+      var mults = parseMults(info.mults, table);
+      enemy.mults = mults || table.placements.map(function () { return null; }); enemy.loadedMults = mults ? multsLine(mults) : null;
+      $('enemyNote').textContent = 'After Save to game, each enemy changes the next time it spawns.'
+        + (info.mults && !mults ? ' This seed\'s //EnemyMults= line doesn\'t match the enemy table; a save replaces it.' : '');
       $('enemyTools').hidden = false;
       renderEnemies(); drawEnemyMarkers();
     }).catch(function (e) {
@@ -2116,7 +2127,7 @@
   }
 
   function prepare(t) {
-    var table = { version: t.version, kinds: t.kinds, byKind: {} };
+    var table = { version: t.version, kinds: t.kinds, zones: t.zones, byKind: {} };
     table.placements = t.placements.map(function (p, i) { return Object.assign({ i: i }, p); });
     table.variants = t.variants.map(function (v, i) { return Object.assign({ i: i }, v); });
     table.variants.forEach(function (v) { (table.byKind[v.kind] = table.byKind[v.kind] || []).push(v); });
@@ -2132,6 +2143,33 @@
     return ok ? rolls : null;
   }
   function rollsLine(rolls) { return ROLLS + enemy.table.version + ':' + rolls.map(function (r) { return r === null ? '' : r; }).join(','); }
+  // an hp/dmg pair per placement, a blank side for the zone's (seedbuilder/enemymults.py)
+  function parseMults(line, table) {
+    if (typeof line !== 'string' || line.toLowerCase().indexOf(MULTS.toLowerCase()) !== 0) return null;
+    var body = line.slice(MULTS.length), colon = body.indexOf(':');
+    if (colon < 0 || body.slice(0, colon) !== table.version) return null;
+    var side = function (s) { return s === '' ? null : Number(s); };
+    var mults = body.slice(colon + 1).split(',').map(function (e) {
+      if (e === '') return null;
+      var pair = e.split('/'); if (pair.length !== 2) return [NaN, NaN];
+      pair = pair.map(side);
+      return pair[0] === null && pair[1] === null ? null : pair;
+    });
+    var ok = mults.length === table.placements.length && mults.every(function (m) { return m === null || m.every(function (v) { return v === null || (isFinite(v) && v > 0); }); });
+    return ok ? mults : null;
+  }
+  // null when no placement has one
+  function multsLine(mults) {
+    if (!mults.some(function (m) { return m; })) return null;
+    return MULTS + enemy.table.version + ':' + mults.map(function (m) { return m ? m.map(function (v) { return v === null ? '' : String(v); }).join('/') : ''; }).join(',');
+  }
+  // what the game scales a spot by with no multiplier set: the client's Factors(); unknown for a bonus read or an older site
+  function zoneFactors(p, r) {
+    if (r === null) return [1, 1];
+    var s = enemy.table.zones && enemy.table.zones[p.zone], v = !isBonus(r) && enemy.table.variants[r];
+    return s && v && v.home ? [0, 1].map(function (k) { return Math.min(4, Math.max(0.25, s[k] / v.home[k])); }) : null;
+  }
+  function changedAt(i) { return enemy.rolls[i] !== null || !!enemy.mults[i]; }
   function isBonus(r) { return typeof r === 'string'; }
   function bonusId(r) { return parseInt(r.slice(1), 10); }
   function rollKind(p, r) { return r === null ? p.kind : isBonus(r) ? 'Bonus' : enemy.table.variants[r].kind; }
@@ -2158,9 +2196,19 @@
   function setRoll(i, r) {
     var p = enemy.table.placements[i], row = document.getElementById('enemy-' + i), group = enemy.groups[i];
     enemy.rolls[i] = r; restyleEnemy(i);
+    redrawRow(p, row, group);
+  }
+  function redrawRow(p, row, group) {
     if (!row || !group || !shows(p, enemyQuery())) return renderEnemies();
     row.parentNode.replaceChild(enemyRow(p), row);
     countChanged(); group.count.textContent = sceneCount(group.rows);
+  }
+  // a blank or a bad number goes back to the zone's
+  function setMult(i, side, text) {
+    var v = Number(text), pair = (enemy.mults[i] || [null, null]).slice();
+    pair[side] = text.trim() === '' || !isFinite(v) || v <= 0 ? null : v;
+    enemy.mults[i] = pair[0] === null && pair[1] === null ? null : pair;
+    redrawRow(enemy.table.placements[i], document.getElementById('enemy-' + i), enemy.groups[i]);
   }
   function selectEnemy(i, fromMap) {
     var was = enemy.selected, at = enemy.table.placements; enemy.selected = i;
@@ -2180,11 +2228,11 @@
   function enemyQuery() { return $('enemyFilter').value.trim().toLowerCase(); }
   function shows(p, q) { return !q || enemyLabel(p).toLowerCase().indexOf(q) >= 0 || rollKind(p, enemy.rolls[p.i]).toLowerCase().indexOf(q) >= 0; }
   function sceneCount(rows) {
-    var moved = rows.filter(function (p) { return enemy.rolls[p.i] !== null; }).length;
+    var moved = rows.filter(function (p) { return changedAt(p.i); }).length;
     return (moved ? moved + ' changed of ' : '') + rows.length;
   }
   function countChanged() {
-    var changed = enemy.rolls.filter(function (r) { return r !== null; }).length;
+    var changed = enemy.rolls.filter(function (r, i) { return changedAt(i); }).length;
     $('enemyCount').textContent = changed ? changed + ' changed' : '';
     $('enemyReset').disabled = !changed;
   }
@@ -2252,6 +2300,22 @@
       v.appendChild(step(-1, '◀')); v.appendChild(asText('#' + (r + 1))); v.appendChild(step(1, '▶'));
     }
     row.appendChild(v);
+    var zone = zoneFactors(p, r);
+    [['hp', 'Health'], ['dmg', 'Damage']].forEach(function (names, side) {
+      var set = enemy.mults[p.i] ? enemy.mults[p.i][side] : null;
+      var label = document.createElement('label'); label.className = 'enemy-mult';
+      label.title = names[1] + ' multiplier for this spot. Blank uses the zone\'s' + (zone ? ' (×' + zone[side].toFixed(2) + ')' : '') + '; a number replaces it.';
+      label.appendChild(asText(names[0] + '×'));
+      var input = document.createElement('input'); input.type = 'text'; input.inputMode = 'decimal';
+      input.value = set === null ? '' : String(set); input.placeholder = zone ? zone[side].toFixed(2) : 'zone';
+      if (set !== null) input.className = 'set';
+      input.onclick = function (ev) { ev.stopPropagation(); };
+      input.onkeydown = function (ev) { if (ev.key === 'Enter') input.blur(); };
+      input.onchange = function () { setMult(p.i, side, input.value); };
+      label.onclick = function (ev) { ev.stopPropagation(); };
+      label.appendChild(input);
+      row.appendChild(label);
+    });
     return row;
   }
 
@@ -2276,7 +2340,10 @@
   }
   $('enemyFilter').oninput = renderEnemies;
   $('enemyMarkers').onchange = drawEnemyMarkers;
-  $('enemyReset').onclick = function () { enemy.rolls = enemy.rolls.map(function () { return null; }); renderEnemies(); drawEnemyMarkers(); };
+  $('enemyReset').onclick = function () {
+    enemy.rolls = enemy.rolls.map(function () { return null; }); enemy.mults = enemy.mults.map(function () { return null; });
+    renderEnemies(); drawEnemyMarkers();
+  };
 
   // checking in keeps this tab the game's editor pane, which the game reloads instead of opening another
   var pane = Math.random().toString(36).slice(2);

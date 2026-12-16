@@ -18,6 +18,7 @@ public static class RandomizerEnemies {
     public static void ResetOptions() {
         HpMode = DmgMode = "zone";
         s_table = null;
+        s_mults = null;
     }
 
     public static void ParseOptions(string line) {
@@ -58,6 +59,51 @@ public static class RandomizerEnemies {
         }
 
         s_table = table;
+    }
+
+    // "version:2/,,/0.5,..." hp/dmg per placement (seedbuilder/enemymults.py); a set side replaces zone and mode scaling
+    public static void SetMults(string line) {
+        Load();
+        s_mults = null;
+        var colon = line.IndexOf(':');
+        var entries = colon < 0 ? new string[0] : line.Substring(colon + 1).Trim().Split(',');
+        if (colon < 0 || line.Substring(0, colon).Trim() != RandomizerEnemyData.Version || entries.Length != s_index.Count) {
+            Randomizer.LogError("enemies: the seed's multipliers don't match this build's enemy table, ignoring them");
+            return;
+        }
+
+        var mults = new float?[entries.Length][];
+        for (var i = 0; i < entries.Length; i++) {
+            if (entries[i] == "") {
+                continue;
+            }
+
+            var pair = entries[i].Split('/');
+            mults[i] = pair.Length == 2 ? new[] { Mult(pair[0]), Mult(pair[1]) } : null;
+            if (mults[i] == null || mults[i][0] == -1f || mults[i][1] == -1f) {
+                Randomizer.LogError("enemies: multiplier " + i + " isn't hp/dmg with positive numbers, ignoring them");
+                return;
+            }
+        }
+
+        s_mults = mults;
+    }
+
+    public static void ClearMults() {
+        s_mults = null;
+    }
+
+    // blank is null, anything but a positive number is -1
+    private static float? Mult(string text) {
+        if (text == "") {
+            return null;
+        }
+
+        return float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && value > 0f && !float.IsInfinity(value) ? value : -1f;
+    }
+
+    private static float?[] MultsFor(RespawningPlaceholder target) {
+        return s_mults != null && s_index.TryGetValue(target.MoonGuid.ToString(), out var i) ? s_mults[i] : null;
     }
 
     // zone, vanilla (the variant's own numbers), or zone times a seeded draw from lo-hi
@@ -104,6 +150,7 @@ public static class RandomizerEnemies {
     private static Dictionary<string, int> s_index;   // placeholder guid -> its row in the seed's table
 
     private static int[] s_table;                      // the seed's variant per placement, -1 for vanilla
+    private static float?[][] s_mults;                 // the seed's hp and dmg multiplier per placement, null for the zone's
     private static string s_force;
 
     private static readonly Dictionary<string, RespawningPlaceholder> s_templates = new Dictionary<string, RespawningPlaceholder>();
@@ -174,8 +221,9 @@ public static class RandomizerEnemies {
 
         var variant = VariantFor(target);
         var own = OwnPrefab(target);
+        var mults = MultsFor(target);
         if (variant == null || own == null) {
-            return null;
+            return mults == null ? null : Scaled(target, mults);
         }
 
         s_kindOf.TryGetValue(own.name, out var ownKind);
@@ -194,8 +242,8 @@ public static class RandomizerEnemies {
         var settings = Copy(savedSettings, true);
         Apply(settings, variant.Settings);
         var factors = Factors(target, variant);
-        factors[0] = ModeFactor(HpMode, factors[0], guidKey + "|hp");
-        factors[1] = ModeFactor(DmgMode, factors[1], guidKey + "|dmg");
+        factors[0] = mults?[0] ?? ModeFactor(HpMode, factors[0], guidKey + "|hp");
+        factors[1] = mults?[1] ?? ModeFactor(DmgMode, factors[1], guidKey + "|dmg");
         Scale(settings, factors);
         if (maker == target) {
             KeepStomp(settings, savedSettings);
@@ -295,19 +343,46 @@ public static class RandomizerEnemies {
             RandomizerScream.Watch(entity, spotSettings);
         }
 
-        var kamikaze = entity as KamikazeSootEnemy;
-        if (kamikaze != null) {
-            kamikaze.Settings.ExplosionDamage = Mathf.Max(1, Mathf.RoundToInt(kamikaze.Settings.ExplosionDamage * factors[1]));
-            kamikaze.DamageDealer.Damage = kamikaze.Settings.ExplosionDamage;
-        }
-
-        if (s_arena.Contains(guidKey)) {
+        ScaleBlast(entity, factors[1]);
+        if (s_arena.Contains(guidKey) && mults?[0] == null) {
             var health = Enemy.ScaleHealth(VanillaHealth(target));
             entity.DamageReciever.SetHealth(health);
             entity.DamageReciever.SetMaxHealth(health);
         }
 
         return entity;
+    }
+
+    // a vanilla spot with a multiplier: its own enemy from its own settings, scaled
+    private static Entity Scaled(RespawningPlaceholder target, float?[] mults) {
+        var field = target.GetType().GetField("Settings");
+        var saved = field?.GetValue(target);
+        if (saved == null) {
+            return null;
+        }
+
+        var factors = new[] { mults[0] ?? 1f, mults[1] ?? 1f };
+        var settings = Copy(saved, true);
+        Scale(settings, factors);
+        Entity entity;
+        try {
+            field.SetValue(target, settings);
+            entity = target.Instantiate();
+        } finally {
+            field.SetValue(target, saved);
+        }
+
+        ScaleBlast(entity, factors[1]);
+        return entity;
+    }
+
+    // a baneling's blast is on its prefab, not the placeholder's settings
+    private static void ScaleBlast(Entity entity, float factor) {
+        var kamikaze = entity as KamikazeSootEnemy;
+        if (kamikaze != null) {
+            kamikaze.Settings.ExplosionDamage = Mathf.Max(1, Mathf.RoundToInt(kamikaze.Settings.ExplosionDamage * factor));
+            kamikaze.DamageDealer.Damage = kamikaze.Settings.ExplosionDamage;
+        }
     }
 
     // true while this placeholder's variant waits on a template; it spawns on a later frame

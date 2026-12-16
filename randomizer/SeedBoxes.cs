@@ -96,6 +96,56 @@ public class SeedBoxes {
         }
     }
 
+    public const string MultsPrefix = "//EnemyMults=";
+
+    private static bool IsMults(string line) {
+        return line.StartsWith(MultsPrefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // the seed's //EnemyMults= line, or null
+    public string EnemyMults {
+        get { return lines.FirstOrDefault(IsMults); }
+    }
+
+    // null drops the line; a seed without one gets it after its rolls line, and a seed without rolls gets none
+    public void SetEnemyMults(string line) {
+        var i = lines.FindIndex(IsMults);
+        if (line == null) {
+            if (i < 0) {
+                return;
+            }
+
+            lines.RemoveAt(i);
+            Shift(i, -1);
+        } else if (i >= 0) {
+            if (lines[i] == line) {
+                return;
+            }
+
+            lines[i] = line;
+        } else {
+            var rolls = lines.FindIndex(IsRolls);
+            if (rolls < 0) {
+                return;
+            }
+
+            lines.Insert(rolls + 1, line);
+            Shift(rolls + 1, 1);
+        }
+
+        Dirty = true;
+        Revision++;
+    }
+
+    // box lines at or past a line that came or went move with it
+    private void Shift(int from, int by) {
+        for (var j = 0; j < at.Count; j++) {
+            if (at[j] >= from) {
+                at[j] += by;
+            }
+        }
+    }
+
     public void SetBoxes(List<RandomizerBox> boxes) {
         Boxes = new List<RandomizerBox>(boxes);
         Dirty = true;
@@ -139,9 +189,9 @@ public class SeedBoxes {
         Revision++;
     }
 
-    // every line but the boxes and the enemy rolls, the two things saves here change: what tells one seed from another
+    // every line but the boxes and the enemy lines, the things saves here change: what tells one seed from another
     private static string Unboxed(string text) {
-        return string.Join("\n", text.Replace("\r\n", "\n").Split('\n').Where(line => !RandomizerBox.IsLine(line) && !IsRolls(line)).ToArray());
+        return string.Join("\n", text.Replace("\r\n", "\n").Split('\n').Where(line => !RandomizerBox.IsLine(line) && !IsRolls(line) && !IsMults(line)).ToArray());
     }
 
     // what is on disk replaces every unsaved edit

@@ -947,6 +947,8 @@ public static class PracticeServer {
         if (rolls != null) {
             var enemies = JsonValue.NewObject();
             enemies.Set("rolls", JsonValue.Of(rolls));
+            var mults = SeedBoxes.Current.EnemyMults;
+            enemies.Set("mults", mults == null ? JsonValue.Null() : JsonValue.Of(mults));
             enemies.Set("version", JsonValue.Of(RandomizerEnemyData.Version));
             enemies.Set("site", JsonValue.Of(RandomizerSyncManager.WebBase()));
             reply.Set("enemies", enemies);
@@ -980,6 +982,42 @@ public static class PracticeServer {
         }
 
         return line;
+    }
+
+    // as SetMults reads it; null when the page sends none, "" when it cleared them all
+    private static string MultsLine(JsonValue incoming) {
+        if (!incoming.Keys.Contains("enemyMults")) {
+            return null;
+        }
+
+        var value = incoming["enemyMults"];
+        if (value.IsNull) {
+            return "";
+        }
+
+        var line = value.IsString ? value.Str : "";
+        var body = line.StartsWith(SeedBoxes.MultsPrefix, StringComparison.Ordinal) ? line.Substring(SeedBoxes.MultsPrefix.Length) : "";
+        var ok = body.StartsWith(RandomizerEnemyData.Version + ":", StringComparison.Ordinal);
+        var entries = ok ? body.Substring(RandomizerEnemyData.Version.Length + 1).Split(',') : new string[0];
+        ok &= entries.Length == RandomizerEnemyData.Placements.Length;
+        foreach (var entry in entries) {
+            var pair = entry.Split('/');
+            ok &= entry == "" || (pair.Length == 2 && Multiplier(pair[0]) && Multiplier(pair[1]));
+        }
+
+        if (!ok) {
+            throw new Exception("enemyMults must be a //EnemyMults= line for this build's enemy table");
+        }
+
+        if (SeedBoxes.Current.EnemyRolls == null) {
+            throw new Exception("this seed has no //EnemyRolls= line for multipliers to go with");
+        }
+
+        return line;
+    }
+
+    private static bool Multiplier(string side) {
+        return side == "" || double.TryParse(side, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 && !double.IsInfinity(v);
     }
 
     private static void SeedCurrent(JsonValue reply) {
@@ -1019,9 +1057,14 @@ public static class PracticeServer {
 
         var boxes = TakeBoxes(segment, false);
         var rolls = RollsLine(incoming["enemyRolls"]);
+        var mults = MultsLine(incoming);
         SeedBoxes.Current.SetBoxes(boxes);
         if (rolls != null) {
             SeedBoxes.Current.SetEnemyRolls(rolls);
+        }
+
+        if (mults != null) {
+            SeedBoxes.Current.SetEnemyMults(mults == "" ? null : mults);
         }
 
         SeedBoxes.Current.Save();
@@ -1029,6 +1072,12 @@ public static class PracticeServer {
         // each placeholder takes its new roll the next time it spawns
         if (rolls != null) {
             RandomizerEnemies.SetRolls(rolls.Substring(SeedBoxes.RollsPrefix.Length));
+        }
+
+        if (mults == "") {
+            RandomizerEnemies.ClearMults();
+        } else if (mults != null) {
+            RandomizerEnemies.SetMults(mults.Substring(SeedBoxes.MultsPrefix.Length));
         }
 
         Randomizer.log("seed boxes: saved from the editor page");
