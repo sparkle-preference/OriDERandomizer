@@ -198,6 +198,10 @@ public static class RandomizerSwitch {
             case 6:
                 PickupMessage(RandomizerItems.Message("EV", "6"), 300);
                 Events.DarknessLifted = true;
+                var dashTree = Core.Scenes.Manager.GetSceneManagerScene(RandomizerBootstrap.DashTreeScene);
+                if (dashTree != null && dashTree.SceneRoot != null) {
+                    RandomizerBootstrap.OpenDashTreeFloor(dashTree.SceneRoot, true);
+                }
                 break;
             case 7:
                 PickupMessage(RandomizerItems.Message("EV", "7"), 300);

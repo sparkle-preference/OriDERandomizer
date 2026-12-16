@@ -1091,6 +1091,26 @@ public class RandomizerBootstrap {
         }
     }
 
+    public const string DashTreeScene = "northMangroveFallsGetDash";
+
+    // the light-lift sequence opens the floor by the Dash tree, not the flag, so Darkness Lifted from a pickup opens it here
+    public static void OpenDashTreeFloor(SceneRoot sceneRoot, bool slide) {
+        var floor = sceneRoot.transform.FindChild("puzzleDoor/mangroveDoorB").GetComponent<LegacyTranslateAnimator>();
+        if (!Sein.World.Events.DarknessLifted || !floor.AtStart) {
+            return;
+        }
+
+        if (slide) {
+            sceneRoot.transform.FindChild("puzzleDoor/puzzleDoorAction").GetComponent<ActionSequence>().Perform(null);
+        } else {
+            floor.StopAndSampleAtEnd();
+        }
+    }
+
+    private static void BootstrapDashTreeFloor(SceneRoot sceneRoot) {
+        OpenDashTreeFloor(sceneRoot, false);
+    }
+
     // Vanilla switches this fronkey off for good once the floor breaks; now he only slows down.
     private static void BootstrapSpiritTreeFronkey(SceneRoot sceneRoot) {
         var floor = sceneRoot.transform.FindChild("stompableFloorSunkenGlades/stompableFloorA").GetComponent<StompableFloor>();
@@ -1294,6 +1314,7 @@ public class RandomizerBootstrap {
         { "ginsoTreePuzzles", BootstrapGinsoLowerMiniboss },
         { "upperGladesSwarmIntroduction", UnlessVanillaRespawns(BootstrapSpiritTreeFronkeyAfterSerialize) },
         { "mangroveFallsDashEscalation", BootstrapBlackrootBoulderAfterSerialize },
+        { DashTreeScene, BootstrapDashTreeFloor },
         { "forlornRuinsWindShaftMockupB", RandomizerBootstrapEscapes.GenericResetScene },
         { "forlornRuinsWindShaftMockupC", RandomizerBootstrapEscapes.GenericResetScene },
         { "forlornRuinsNestC", RandomizerBootstrapEscapes.GenericResetScene },
@@ -1304,5 +1325,5 @@ public class RandomizerBootstrap {
 
     // A scene kept in memory for a checkpoint comes back without a reload, as after an Alt+R out of a fight;
     // these scenes' AfterSerialize patches run again each time it does.
-    private static readonly HashSet<string> s_afterSerializeOnEveryEnable = new HashSet<string> { "ginsoTreePuzzles", "moonGrottoEnemyPuzzle" };
+    private static readonly HashSet<string> s_afterSerializeOnEveryEnable = new HashSet<string> { "ginsoTreePuzzles", "moonGrottoEnemyPuzzle", DashTreeScene };
 }
