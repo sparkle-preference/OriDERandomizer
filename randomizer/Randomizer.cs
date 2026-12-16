@@ -1577,17 +1577,25 @@ public static class Randomizer {
         PrintImmediately(text, seconds, true, true, false);
     }
 
+    private static bool s_cursorConfined;
+
+    // confined only while Ori is the foreground window, so a tab-out frees the cursor
+    private static void UpdateCursorLock(bool reapply) {
+        var confine = RandomizerSettings.QOL.CursorLock && SaveSlotsUI.WindowInFront;
+        if (confine != s_cursorConfined || confine && reapply) {
+            Cursor.lockState = confine ? CursorLockMode.Confined : CursorLockMode.None;
+            s_cursorConfined = confine;
+        }
+    }
+
     public static void Tick() {
         try {
             // ahead of the prologue return: the run's clock starts at New Game
             RandomizerStatsManager.IncTime();
             var old_tick = LastTick;
             LastTick = DateTime.Now.Ticks % 10000000L;
+            UpdateCursorLock(LastTick < old_tick);
             if (LastTick < old_tick) {
-                if (RandomizerSettings.QOL.CursorLock) {
-                    Cursor.lockState = CursorLockMode.Confined;
-                }
-
                 if (GameStateMachine.Instance?.CurrentState == GameStateMachine.State.Prologue) {
                     return;
                 }

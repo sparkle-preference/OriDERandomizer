@@ -176,25 +176,37 @@ public class SaveSlotsUI : MonoBehaviour, ISuspendable {
     }
 
     // Unity's focus message misses a plain tab-out of this borderless window
-    private static bool WindowInFront {
+    public static bool WindowInFront {
         get {
             if (!s_askOs) {
                 return true;
             }
 
+            // under Wine each ask is a wineserver round trip, so one answer serves a tenth of a second
+            var now = Time.realtimeSinceStartup;
+            if (now < s_askAgainAt) {
+                return s_inFront;
+            }
+
             try {
                 uint pid;
                 GetWindowThreadProcessId(GetForegroundWindow(), out pid);
-                return pid == s_pid;
+                s_inFront = pid == s_pid;
+                s_askAgainAt = now + 0.1f;
+                return s_inFront;
             } catch (Exception e) {
                 s_askOs = false;
-                Randomizer.log("save select: no window focus check here, " + e.Message);
+                Randomizer.log("no window focus check here, " + e.Message);
                 return true;
             }
         }
     }
 
     private static bool s_askOs = true;
+
+    private static bool s_inFront;
+
+    private static float s_askAgainAt;
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
