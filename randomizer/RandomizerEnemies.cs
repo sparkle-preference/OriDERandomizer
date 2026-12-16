@@ -1431,14 +1431,11 @@ public class RandomizerLedges : MonoBehaviour {
     // a rhino's zone stops this short of a drop or hazard, for the slide after it brakes, and reaches this high
     public static float RhinoBrake = 5f;
     public static float ZoneHeight = 6f;
-    // how long a bashed baneling's roll goes unguarded
-    public static float ThrowTime = 1.5f;
 
     private static readonly Dictionary<string, Transform> s_zones = new Dictionary<string, Transform>();
 
     private float m_half;
     private float m_retry;
-    private float m_thrown;
     private string m_key;
 
     // guid: the placeholder whose rhino zone is reused across respawns, or null
@@ -1454,15 +1451,6 @@ public class RandomizerLedges : MonoBehaviour {
         ledges.m_half = HalfWidth(walker);
         if (walker.PlatformMovement == null || walker.PlatformMovement.GravityAngle == 0f) {
             ledges.Take(Scan(spot));
-        }
-
-        var baneling = walker as KamikazeSootEnemy;
-        if (baneling != null) {
-            baneling.DamageReciever.OnModifyDamage += damage => {
-                if (damage.Type == DamageType.Bash) {
-                    ledges.m_thrown = Time.time + ThrowTime;
-                }
-            };
         }
 
         // the bare rhino out of a broken shell keeps to the same floor
@@ -1575,24 +1563,18 @@ public class RandomizerLedges : MonoBehaviour {
         }
     }
 
-    // rhinos ignore stoppers and a rolling baneling faces Ori past them: both stop short of a drop or hazard unless bashed
+    // rhinos ignore stoppers, so a run stops short of a drop or hazard; a chasing baneling rolls off, as vanilla's do
     private void Guard() {
         var rhino = Walker as RammingEnemy;
-        if (rhino != null) {
-            var state = rhino.Controller.StateMachine.CurrentState;
-            if ((state == rhino.State.Running || state == rhino.State.Braking || state == rhino.State.Retreat || state == rhino.State.RetreatBraking)
-                && AtEdge(rhino.PlatformMovement.LocalSpeedX)) {
-                rhino.PlatformMovement.LocalSpeedX = 0f;
-                rhino.Controller.StateMachine.ChangeState(rhino.State.Idle);
-            }
-
+        if (rhino == null) {
             return;
         }
 
-        var baneling = Walker as KamikazeSootEnemy;
-        if (baneling != null && Time.time >= m_thrown && baneling.Controller.StateMachine.CurrentState == baneling.State.Rolling && AtEdge(baneling.RollingMovement.Speed.x)) {
-            baneling.RollingMovement.Speed = Vector3.zero;
-            baneling.Controller.StateMachine.ChangeState(baneling.State.Idle);
+        var state = rhino.Controller.StateMachine.CurrentState;
+        if ((state == rhino.State.Running || state == rhino.State.Braking || state == rhino.State.Retreat || state == rhino.State.RetreatBraking)
+            && AtEdge(rhino.PlatformMovement.LocalSpeedX)) {
+            rhino.PlatformMovement.LocalSpeedX = 0f;
+            rhino.Controller.StateMachine.ChangeState(rhino.State.Idle);
         }
     }
 
