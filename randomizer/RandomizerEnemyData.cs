@@ -205,6 +205,18 @@ public static class RandomizerEnemyData {
         "dashOwlEnemy|DashOwlEnemyPlaceholder|2|0.924,0.931,0.937|Health=50;DamageOnTouch=8;NumberOfExpOrbsToDrop=20;LootSettings={HeartChance=0.2;EnergyShardChance=0.1};DashRange=20;MaxDistanceFromStartPosition=15;Perched=True",
     };
 
+    // prefab|the least a rolled one's settings may say, when the seed's //Enemies= line has floors=on
+    public static readonly string[] Floors = {
+        "dashOwlEnemy|MaxDistanceFromStartPosition=45",
+        "fastSpitterEnemy|SeePlayerDistance=25",
+        "spitterEnemy|SeePlayerDistance=20",
+        "mortarWormEnemy|Range=40",
+        "mortarWormFireEnemy|Range=40",
+        "floatTurretEnemyFire|TriggerDistance=23",
+        "jumperEnemy|ChargeRange=18;JumpDistance=10;GroundStompDamage=10",
+        "dropSlugEnemy|DropDistance=20",
+    };
+
     // zone|hp,damage,exp strength against each kind's median
     public static readonly string[] Zones = {
         "forlornRuins|1.534,1.188,1.043",

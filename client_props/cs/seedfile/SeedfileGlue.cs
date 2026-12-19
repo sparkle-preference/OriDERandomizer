@@ -242,6 +242,29 @@ public static class SeedfileGlue {
         return (string)typeof(RandomizerEnemies).GetMethod("SeedKey", Hidden).Invoke(null, null);
     }
 
+    // a variant's placeholder settings as Instantiate leaves them before scaling: its row, then the floors if floored
+    public static Dictionary<string, float> VariantSettings(int index, bool floored) {
+        var enemies = typeof(RandomizerEnemies);
+        enemies.GetMethod("Load", Hidden).Invoke(null, null);
+        var row = RandomizerEnemyData.Variants[index].Split(new[] { '|' }, 5);
+        var settings = Activator.CreateInstance(enemies.Assembly.GetType(row[1]).GetField("Settings").FieldType);
+        enemies.GetMethod("Apply", Hidden).Invoke(null, new object[] { settings, row[4] });
+        if (floored) {
+            enemies.GetMethod("ApplyFloors", Hidden).Invoke(null, new object[] { settings, row[0] });
+        }
+        return settings.GetType().GetFields().Where(f => f.FieldType == typeof(float)).ToDictionary(f => f.Name, f => (float)f.GetValue(settings));
+    }
+
+    // a rolled fronkey's landing at a spot whose damage factor is this
+    public static int Landing(int index, float damage) {
+        var enemies = typeof(RandomizerEnemies);
+        enemies.GetMethod("Load", Hidden).Invoke(null, null);
+        var settings = new JumperEnemyPlaceholder.JumpingSootEnemyPlaceholderSettings();
+        var variant = ((IList)enemies.GetField("s_variants", Hidden).GetValue(null))[index];
+        enemies.GetMethod("Fill", Hidden).Invoke(null, new object[] { settings, variant, new[] { 1f, damage } });
+        return settings.GroundStompDamage;
+    }
+
     public static Dictionary<string, List<string>> KeysanityClues() {
         var map = (IDictionary)typeof(RandomizerKeysanity).GetField("keyClueMap", Hidden).GetValue(Randomizer.Keysanity);
         var out_ = new Dictionary<string, List<string>>();

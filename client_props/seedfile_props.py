@@ -262,6 +262,7 @@ def meta_truth(f, text):
     opts = ([enemyopts.parse_meta(l) for l in lines if l.startswith(enemyopts.META_PREFIX)] or [{}])[-1]
     return {"SeedFormat": SEED_FORMAT, "PlayerCount": f["players"],
             "HpMode": opts.get("hp", "zone").lower(), "DmgMode": opts.get("dmg", "zone").lower(),
+            "Floors": opts.get("floors") == "on",
             "RespawnMode": opts.get("respawn", "vanilla").lower(),
             "Rolls": table_of(rolls[-1]) if rolls else None, "KeyTiers": tiers[-1] if tiers else None}
 
@@ -274,6 +275,7 @@ def table_of(rolls):
 def meta_now():
     return {"SeedFormat": B.get("Randomizer.SeedFormat"), "PlayerCount": B.get("Randomizer.PlayerCount"),
             "HpMode": B.get("RandomizerEnemies.HpMode"), "DmgMode": B.get("RandomizerEnemies.DmgMode"),
+            "Floors": B.get("RandomizerEnemies.Floors"),
             "RespawnMode": B.get("RandomizerEnemies.RespawnMode"),
             "Rolls": B.call("SeedfileGlue.Rolls"), "KeyTiers": B.get("RandomizerLocationManager.KeyTiers")}
 
@@ -1181,6 +1183,61 @@ class EnemyLines(unittest.TestCase):
         B.set("RandomizerEnemies.Active", True)
         self.assertEqual(B.get("RandomizerEnemies.RespawnMode"), "vanilla")
         self.assertEqual(B.call("RandomizerEnemies.RespawnDelay", 60.0, "guid"), 60.0)
+
+    @unittest.skipUnless("floors" in enemyopts.DEFAULTS, "the server has no floors key")
+    @settings(max_examples=examples(80))
+    @given(st.sampled_from(["floors", "Floors", "FLOORS", " floors ", "floor"]),
+           st.sampled_from(["on", "ON", "On", " on ", "off", "1", "true", ""]), S.enemy_opts())
+    def test_floors_are_on_where_the_server_reads_them_on(self, key, value, opts):
+        body = (enemyopts.meta_line(opts) or enemyopts.META_PREFIX)[len(enemyopts.META_PREFIX):]
+        line = enemyopts.META_PREFIX + ";".join(filter(None, [body, "%s=%s" % (key, value)]))
+        note(line)
+        B.call("SeedfileGlue.Reset")
+        self.assertIsNone(B.call("SeedfileGlue.Line", line))
+        self.assertEqual(B.get("RandomizerEnemies.Floors"), enemyopts.parse_meta(line).get("floors") == "on")
+
+    def test_floors_raise_a_variant_only_where_the_line_turns_them_on(self):
+        t = enemyroll.table()
+        if not t.get("floors"):
+            self.skipTest("the server's enemies.json has no floors")
+        rows = B.get("RandomizerEnemyData.Variants")
+        self.assertEqual([r.split("|")[0] for r in rows], [v["prefab"] for v in t["variants"]])
+        for line in (None, "//Enemies=hp=0.5-2", "//Enemies=floors=off", "//Enemies=floors=on"):
+            B.call("SeedfileGlue.Reset")
+            if line:
+                self.assertIsNone(B.call("SeedfileGlue.Line", line))
+            on = line == "//Enemies=floors=on"
+            for i, v in enumerate(t["variants"]):
+                own, floors = B.call("SeedfileGlue.VariantSettings", i, False), t["floors"].get(v["prefab"], {})
+                want = {f: max(x, floors[f]) if on and f in floors else x for f, x in own.items()}
+                self.assertEqual(B.call("SeedfileGlue.VariantSettings", i, True), want, (line, i, v["prefab"]))
+
+    def test_a_rolled_fronkeys_landing_meets_its_minimum_however_far_its_zone_scales_it_down(self):
+        t = enemyroll.table()
+        least = t.get("floors", {}).get("jumperEnemy", {}).get("GroundStompDamage")
+        if not least:
+            self.skipTest("the server's enemies.json has no landing minimum")
+        rows, fronkeys = B.get("RandomizerEnemyData.Variants"), [i for i, v in enumerate(t["variants"]) if v["prefab"] == "jumperEnemy"]
+        for line, floor in ((None, 1), ("//Enemies=floors=off", 1), ("//Enemies=floors=on", least)):
+            B.call("SeedfileGlue.Reset")
+            if line:
+                self.assertIsNone(B.call("SeedfileGlue.Line", line))
+            for i in fronkeys:
+                own = int(re.search(r"GroundStompDamage=(\d+)", rows[i]).group(1))
+                for factor in (0.25, 1.0, 4.0):
+                    self.assertEqual(B.call("SeedfileGlue.Landing", i, factor), max(floor, round(own * factor)), (line, i, own, factor))
+
+    def test_a_rolled_spitter_wakes_at_its_sight_minimum(self):
+        t = enemyroll.table()
+        if not t.get("floors"):
+            self.skipTest("the server's enemies.json has no floors")
+        for line in (None, "//Enemies=floors=off", "//Enemies=floors=on"):
+            B.call("SeedfileGlue.Reset")
+            if line:
+                self.assertIsNone(B.call("SeedfileGlue.Line", line))
+            for prefab in sorted({v["prefab"] for v in t["variants"]}):
+                want = t["floors"].get(prefab, {}).get("SeePlayerDistance", 0.0) if line == "//Enemies=floors=on" else 0.0
+                self.assertEqual(B.call("RandomizerEnemies.SightFloor", prefab), want, (line, prefab))
 
     def assertScales(self, mode, factor):
         """ModeFactor at zone strength 2: 2 for zone, 1 for vanilla, within 2*lo..2*hi for a range."""

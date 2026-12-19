@@ -14,6 +14,7 @@ public static class RandomizerEnemies {
     // the seed's //Enemies= line (seedbuilder/enemyopts.py); absent keys mean these
     public static string HpMode = "zone";        // zone, vanilla, or "lo-hi"
     public static string DmgMode = "zone";
+    public static bool Floors;                   // floors=on: rolled enemies' settings are raised to RandomizerEnemyData.Floors
     public static string RespawnMode = "vanilla"; // vanilla, or "lo-hi" times each spot's own timer
 
     // a sped-up respawn never comes sooner than this, unless the spot's own timer already did
@@ -21,6 +22,7 @@ public static class RandomizerEnemies {
 
     public static void ResetOptions() {
         HpMode = DmgMode = "zone";
+        Floors = false;
         RespawnMode = "vanilla";
         s_table = null;
         s_mults = null;
@@ -39,6 +41,12 @@ public static class RandomizerEnemies {
                 case "hp": HpMode = value; break;
                 case "dmg": DmgMode = value; break;
                 case "respawn": RespawnMode = value; break;
+                case "floors":
+                    // case-sensitive, as enemyopts.parse_meta reads it: another spelling is another key
+                    if (pair[0].Trim() == "floors") {
+                        Floors = pair[1].Trim() == "on";
+                    }
+                    break;
             }
         }
     }
@@ -167,6 +175,7 @@ public static class RandomizerEnemies {
     private static HashSet<string> s_arena;
     private static Dictionary<string, float[]> s_zones;
     private static Dictionary<string, string> s_placements;
+    private static Dictionary<string, string> s_floors;
     private static Dictionary<string, int> s_index;   // placeholder guid -> its row in the seed's table
 
     private static int[] s_table;                      // the seed's variant per placement, -1 for vanilla
@@ -263,11 +272,10 @@ public static class RandomizerEnemies {
         var savedPrefab = prefabField.GetValue(maker);
         var savedSettings = settingsField.GetValue(maker);
         var settings = Copy(savedSettings, true);
-        Apply(settings, variant.Settings);
         var factors = Factors(target, variant);
         factors[0] = mults?[0] ?? ModeFactor(HpMode, factors[0], guidKey + "|hp");
         factors[1] = mults?[1] ?? ModeFactor(DmgMode, factors[1], guidKey + "|dmg");
-        Scale(settings, factors);
+        Fill(settings, variant, factors);
         if (maker == target) {
             KeepStomp(settings, savedSettings);
         }
@@ -314,6 +322,7 @@ public static class RandomizerEnemies {
             }
         }
 
+        RaiseSight(entity, variant.Prefab);
         if (variant.Kind.Name == "Elementals" && ownKind != null && ownKind.Name == "Spiders") {
             entity.transform.localScale *= StandInScale;
             Pace(entity, StandInPace);
@@ -598,12 +607,15 @@ public static class RandomizerEnemies {
         var saved = settingsField.GetValue(maker);
         var settings = Copy(saved, true);
         Apply(settings, variant.Settings);
+        ApplyFloors(settings, variant.Prefab);
         maker.transform.position = new Vector3(x, y, 0f);
         maker.transform.eulerAngles = new Vector3(0f, 0f, rotation);
         maker.transform.localScale = new Vector3(faceLeft ? -1f : 1f, 1f, 1f);
         try {
             settingsField.SetValue(maker, settings);
-            return maker is ShootingSpiderPlaceholder ? Spider((ShootingSpiderPlaceholder)maker) : maker.Instantiate();
+            var entity = maker is ShootingSpiderPlaceholder ? Spider((ShootingSpiderPlaceholder)maker) : maker.Instantiate();
+            RaiseSight(entity, variant.Prefab);
+            return entity;
         } finally {
             settingsField.SetValue(maker, saved);
         }
@@ -852,6 +864,7 @@ public static class RandomizerEnemies {
         s_donors = Pairs(RandomizerEnemyData.Donors);
         s_arena = new HashSet<string>(RandomizerEnemyData.Arena);
         s_placements = Pairs(RandomizerEnemyData.Placements);
+        s_floors = Pairs(RandomizerEnemyData.Floors);
         s_index = new Dictionary<string, int>();
         foreach (var row in RandomizerEnemyData.Placements) {
             s_index[row.Split('|')[0]] = s_index.Count;
@@ -909,6 +922,54 @@ public static class RandomizerEnemies {
 
         var spotField = spot == null ? null : spot.GetType().GetField(name);
         field.SetValue(settings, spotField == null ? fallback : (bool)spotField.GetValue(spot));
+    }
+
+    // a variant's row, scaled, then raised to the floors: a scaled-down field still meets its floor
+    private static void Fill(object settings, Variant variant, float[] factors) {
+        Apply(settings, variant.Settings);
+        Scale(settings, factors);
+        ApplyFloors(settings, variant.Prefab);
+    }
+
+    // raises a rolled enemy's settings to its prefab's floors; nothing after this may lower a floored field
+    private static void ApplyFloors(object settings, string prefab) {
+        if (!Floors || !s_floors.TryGetValue(prefab, out var floors)) {
+            return;
+        }
+
+        foreach (var pair in Fields(floors)) {
+            var eq = pair.IndexOf('=');
+            var field = settings.GetType().GetField(pair.Substring(0, eq));
+            if (field != null && field.FieldType == typeof(float)) {
+                field.SetValue(settings, Mathf.Max((float)field.GetValue(settings), float.Parse(pair.Substring(eq + 1), CultureInfo.InvariantCulture)));
+            } else if (field != null && field.FieldType == typeof(int)) {
+                field.SetValue(settings, Mathf.Max((int)field.GetValue(settings), int.Parse(pair.Substring(eq + 1), CultureInfo.InvariantCulture)));
+            }
+        }
+    }
+
+    // a spitter acts only while its SeeSeinTrigger engages, so the trigger reaches at least the sight minimum
+    private static void RaiseSight(Entity entity, string prefab) {
+        var trigger = entity == null ? null : entity.GetComponent<SeeSeinTrigger>();
+        if (trigger != null) {
+            trigger.TriggerDistance = Mathf.Max(trigger.TriggerDistance, SightFloor(prefab));
+        }
+    }
+
+    // a rolled prefab's minimum sight, or 0 without one
+    public static float SightFloor(string prefab) {
+        Load();
+        if (!Floors || !s_floors.TryGetValue(prefab, out var floors)) {
+            return 0f;
+        }
+
+        foreach (var pair in Fields(floors)) {
+            if (pair.StartsWith("SeePlayerDistance=")) {
+                return float.Parse(pair.Substring(pair.IndexOf('=') + 1), CultureInfo.InvariantCulture);
+            }
+        }
+
+        return 0f;
     }
 
     // exp is the spot's own enemy's, give or take a fifth
