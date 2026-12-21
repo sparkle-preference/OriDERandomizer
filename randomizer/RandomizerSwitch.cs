@@ -434,7 +434,7 @@ public static class RandomizerSwitch {
                     RandomizerInventory.Apply((string)action.Value);
                     break;
                 case "BM":
-                    RandomizerBoxes.EvalBM((string)action.Value);
+                    RandomizerInventory.SwitchBox((string)action.Value);
                     break;
                 case "BR":
                     RandomizerInventory.MoveBox((string)action.Value);

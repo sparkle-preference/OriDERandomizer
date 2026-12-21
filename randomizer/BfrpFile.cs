@@ -162,7 +162,7 @@ public class BfrpFile {
 
     // keeps every box up to the last live one and up to number `named` in this list's own count
     private void Trim(string variant, List<RandomizerBox> boxes, int named) {
-        var keep = Math.Max(boxes.FindLastIndex(box => !box.Deleted), named) + 1;
+        var keep = Math.Max(boxes.FindLastIndex(box => !box.Deleted), Math.Min(named, boxes.Count - 1)) + 1;
         if (keep < boxes.Count) {
             SetBoxes(variant, boxes.GetRange(0, keep));
         }
@@ -228,7 +228,7 @@ public class BfrpFile {
         }
     }
 
-    // BM|n, BR|n and a {Bn} read anywhere name box n; MU and RP name what their pieces do
+    // BM|n, BR|n and a {Bn} read anywhere name box n, a range its last; MU and RP name what their pieces do
     private static int Named(RandomizerAction action) {
         if (action.Action == "MU" || action.Action == "RP") {
             var named = -1;
@@ -247,8 +247,7 @@ public class BfrpFile {
         var value = (string)action.Value;
         var eq = value.IndexOf('=');
         var box = (eq < 0 ? value : value.Substring(0, eq)).Trim().TrimEnd('+', '-').Trim();
-        int n;
-        return int.TryParse(box, out n) ? Math.Max(n, read) : read;
+        return Math.Max(RandomizerInventory.HighestBoxNamed(box), read);
     }
 
     private static bool Parses(string line) {

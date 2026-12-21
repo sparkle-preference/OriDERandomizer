@@ -895,33 +895,6 @@ public static class RandomizerBoxes {
         BoxOffStates.Set(boxNumber, off);
     }
 
-    // BM|n toggles the seed's nth box line; BM|n=v turns it on if v > 0, else off (v as RI Format.txt says)
-    public static void EvalBM(string value) {
-        var eq = value.IndexOf('=');
-        var name = (eq < 0 ? value : value.Substring(0, eq)).Trim();
-        var key = "BM|" + value;
-        if (!int.TryParse(name, out var bit) || bit < 0 || bit >= LoadedBoxes.Length) {
-            RandomizerInventory.Complain(key, key + ": this seed has no box " + name);
-            return;
-        }
-
-        if (LoadedBoxes[bit].Deleted) {
-            return;
-        }
-
-        if (eq < 0) {
-            SetOff(bit, !IsOff(bit));
-            return;
-        }
-
-        if (!RandomizerInventory.Evaluate(value.Substring(eq + 1), out var on, out var problem)) {
-            RandomizerInventory.Complain(key, key + ": " + problem);
-            return;
-        }
-
-        SetOff(bit, on <= 0);
-    }
-
     // true when any data was cleared
     public static bool ClearState() {
         var cleared = false;

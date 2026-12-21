@@ -60,7 +60,7 @@ ri_text = st.one_of(
     st.builds("{}={{{}}}*2 - 1".format, st.integers(20000, 20010), st.integers(8000, 8010)),
     st.builds("{}={{{}}}/2".format, st.integers(20000, 20010), st.integers(8000, 8010)),
 )
-bm_text = st.one_of(st.integers(0, 40).map(str),
+bm_text = st.one_of(st.integers(0, 40).map(str), st.sampled_from(["12..61=0", "{8000}", "{8000}+12={B{8000}/2.y}"]),
                     st.builds("{}={}".format, st.integers(0, 40), st.sampled_from(
                         ["0", "1", "{8000}", "(5=={8000})", "({8000}>=3) AND NOT ({8001}==0)", "({1}/2 > 0) or (0 > 1)"])))
 
@@ -147,6 +147,43 @@ ACTIONS = ["Jump", "SpiritFlame", "Bash", "SoulFlame", "ChargeJump", "Glide", "G
            "Up", "Down", "Climb"]
 
 
+# math for a box's number: mostly whole and small, some fractional, missing, nested or no math at all
+box_math = st.one_of(
+    st.builds("{{{}}}{}".format, st.sampled_from([0, 5, 940, 8000, 8001]), st.sampled_from(["", "", "+1", " + 2", "-1", "*2", "%4", "+0.5", "*0.5"])),
+    st.sampled_from(["{B1}", "{B1}+{8000}", "{B{8000}}", "{B{8001}.r}", "2*{B0}", "-{8000}", "{T}%3", "{T}*0+sin(90)", "{8000}/0",
+                     "({8000}==1)", "({8000}>1)", "NOT ({8000}>1)", "{8000", "{8000}}", "{-1}", "{x}", "{8000} {8001}", "1-3+{8000}"]))
+
+
+@st.composite
+def computed_box_read(draw):
+    """A box read whose number is math, like {B{8000}+1.x}."""
+    part = draw(st.sampled_from(["", "", ".x", ".Y", ".xi", ".yI", ".r", ".z", ".", " .x", ". x", ".5"]))
+    return draw(pad) + "{" + draw(pad) + draw(st.sampled_from("Bb")) + draw(box_math) + part + draw(pad) + "}" + draw(pad)
+
+
+@st.composite
+def box_target(draw):
+    """The left of a BM or BR: a box, a range or math, mostly on the fake seed's boxes."""
+    roll = draw(st.integers(0, 9))
+    if roll < 3:
+        return str(draw(st.integers(0, 7)))
+    if roll < 6:
+        lo = draw(st.integers(0, 3))
+        return str(lo) + draw(pad) + ".." + draw(pad) + str(draw(st.integers(lo, 5)))
+    if roll < 9:
+        return draw(box_math)
+    return draw(st.sampled_from(["-1", " 3 ", "x", "4500", "+2", "1+1", "", "0..0", "4..1", "0..99999999999", "0..1..2", "0..", "-0..1", "0.1", "0...1", "1-3", "{0}-{5}", "{0}..{5}"]))
+
+
+@st.composite
+def bm_stmt(draw):
+    """A BM value: boxes, or boxes=v."""
+    text = draw(box_target())
+    if draw(st.integers(0, 2)):
+        text += draw(pad) + "=" + draw(value_expr())
+    return draw(_mangle(text))
+
+
 @st.composite
 def box_read(draw):
     """{Bn}, {Bn.x}, {Bn.y}, {Bn.xi}, {Bn.yi} or {Bn.r}, any case, some on boxes the fake seed lacks."""
@@ -193,7 +230,7 @@ def math_expr(draw, depth=1):
         if depth > 0 and draw(st.integers(0, 4)) == 0:
             text = draw(trig(depth))
         else:
-            text = draw(st.one_of(operand(), operand(), decimal_literal(), box_read(), special_read()))
+            text = draw(st.one_of(operand(), operand(), decimal_literal(), box_read(), computed_box_read(), special_read()))
         if draw(st.integers(0, 3)):
             return text
         return draw(pad) + draw(st.sampled_from("-+")) + text.lstrip()
@@ -230,8 +267,8 @@ def value_expr(draw):
 
 @st.composite
 def br_stmt(draw):
-    """A BR value: n, or n=x,y,r with = += or -=, values left out or empty, mostly on the fake seed's boxes."""
-    n = draw(st.one_of(st.integers(0, 7).map(str), st.sampled_from(["-1", " 3 ", "x", "4500"])))
+    """A BR value: boxes, or boxes=x,y,r with = += or -=, values left out or empty."""
+    n = draw(box_target())
     if draw(st.integers(0, 5)) == 0:
         return draw(_mangle(n))
     op = draw(st.sampled_from(["", "", "+", "-"]))
@@ -241,10 +278,12 @@ def br_stmt(draw):
 
 
 # a fake seed's boxes: middles in hundredths, deleted, off
-boxes = st.lists(st.tuples(
+box = st.tuples(
     st.one_of(st.integers(-500000, 500000), st.sampled_from([0, 999999999, -999999999, 10 ** 9])),
     st.one_of(st.integers(-500000, 500000), st.sampled_from([0, 999999999, -10 ** 9])),
-    st.sampled_from([False, False, False, True]), st.booleans()), max_size=6)
+    st.sampled_from([False, False, False, True]), st.booleans())
+boxes = st.lists(box, max_size=6)
+many_boxes = st.lists(box, min_size=5, max_size=7)
 # moved boxes' offsets in hundredths; moving a box back removes its entry, so none sits at (0, 0)
 offset = st.one_of(st.integers(-10 ** 6, 10 ** 6), st.sampled_from([INT_MAX, INT_MIN]))
 box_offsets = st.dictionaries(st.integers(0, 7), st.tuples(offset, offset).filter(lambda xy: xy != (0, 0)), max_size=4)
@@ -340,6 +379,7 @@ slot_message = st.lists(st.one_of(
                      "{[gReNaDe]}", "{[ Jump]}", "{[Jumps]}", "{Jump}", "{Bash1}", "{[]}", "{[Jump}"]),
     st.builds("{{{}{}{}}}".format, st.sampled_from("Bbx"), st.one_of(st.integers(-1, 7), st.just("\N{ARABIC-INDIC DIGIT THREE}")),
               st.sampled_from(["", ".x", ".Y", ".z", ".xi", ".YI", ".r", ".R", ".ri"])),
+    computed_box_read(), st.sampled_from(["{Bo {8000}", "{Bo {8000}}", "{{8000}}", "{{B{8000}}}", "{B{B{8000}}}", "{B{B{B1}}}"]),
 ), max_size=5).map("".join)
 # which actions are held, by index into ACTIONS
 held_actions = st.sets(st.integers(0, len(ACTIONS) - 1), max_size=4)

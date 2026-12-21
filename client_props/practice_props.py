@@ -803,9 +803,12 @@ def unreadable_deleted_box_line(entries):
     return False
 
 
+ANY_BOX = 10 ** 6
+
+
 @st.composite
 def containers(draw):
-    """(entries, named): a container's files, and every box number a BM| in them names."""
+    """(entries, named): a container's files, and every box number a BM| in them names; ANY_BOX for a computed one."""
     named = set()
     # one container in six holds a broken tombstone line, which the mask then skips whole
     broken_tombstones = draw(st.integers(0, 5)) == 0
@@ -836,8 +839,10 @@ def containers(draw):
         seg = {"name": draw(st.sampled_from(["a", "\xdc"])), "version": 1}
         if draw(st.booleans()):
             n = draw(st.integers(0, 6))
-            named.add(n)
-            seg["inventory"] = ["SK|3", "BM|%d" % n]
+            code, top = draw(st.sampled_from([("BM|%d" % n, n), ("BM|0..%d=1" % n, n), ("BR|0..%d-=1,0" % n, n)] * 3
+                                             + [("BM|{8000}+1=0", ANY_BOX), ("SH|{B{8000}.y}", ANY_BOX)]))
+            named.add(top)
+            seg["inventory"] = ["SK|3", code]
         if draw(st.booleans()):
             n = draw(st.integers(0, 6))
             named.add(n)
@@ -936,7 +941,7 @@ class Bfrp(unittest.TestCase):
         for variant in [v for v, _ in boxes_before]:
             before, after = numbered(boxes_before, variant), numbered(boxes_after, variant)
             self.assertEqual(after, [(modern(l), dead) for l, dead in before][:len(after)], variant)
-            keep = max([i for i, (_, dead) in enumerate(before) if not dead or i in named], default=-1) + 1
+            keep = max([i for i, (_, dead) in enumerate(before) if not dead or i in named or ANY_BOX in named], default=-1) + 1
             self.assertGreaterEqual(len(after), min(keep, len(before)), variant)
 
     @settings(max_examples=examples(200))

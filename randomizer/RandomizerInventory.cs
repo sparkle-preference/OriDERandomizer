@@ -39,6 +39,90 @@ public class RandomizerInventory : SaveSerialize {
         }
     }
 
+    // the boxes a BM or BR names: n, a..b for a through b, or math with a {read} in it for the one box it comes to
+    private static bool NamedBoxes(string name, out int first, out int last, out string problem) {
+        problem = null;
+        if (int.TryParse(name, out first)) {
+            last = first;
+        } else if (Range(name, out first, out last)) {
+            if (first > last) {
+                problem = "a range goes from low to high";
+            }
+        } else if (name.IndexOf('{') >= 0) {
+            var parsed = Parsed(name);
+            problem = parsed.Problem ?? (parsed.IsMath ? null : "a box number is math, not a comparison");
+            var named = problem == null && parsed.Eval(out var number, out problem) && WholeBox(name, number, out first, out problem);
+            last = first;
+            return named;
+        } else {
+            first = last = -1;
+        }
+
+        if (problem == null && !(RandomizerBoxes.Exists(first) && RandomizerBoxes.Exists(last))) {
+            problem = "this seed has no box " + (first == last ? name : (RandomizerBoxes.Exists(first) ? last : first).ToString());
+        }
+
+        return problem == null;
+    }
+
+    private static readonly Regex BoxRange = new Regex(@"^\s*([0-9]+)\s*\.\.\s*([0-9]+)\s*$");
+
+    private static bool Range(string name, out int first, out int last) {
+        var m = BoxRange.Match(name);
+        last = 0;
+        return int.TryParse(m.Groups[1].Value, out first) && int.TryParse(m.Groups[2].Value, out last);
+    }
+
+    // the box a computed number comes to; false with the reason when it isn't whole or the seed has no such box
+    private static bool WholeBox(string text, decimal number, out int box, out string problem) {
+        var whole = number == decimal.Truncate(number);
+        box = whole && number >= 0 && number <= int.MaxValue ? (int)number : -1;
+        problem = null;
+        if (RandomizerBoxes.Exists(box)) {
+            return true;
+        }
+
+        var shown = number.ToString("0.########", CultureInfo.InvariantCulture);
+        problem = text.Trim() + " is " + shown + (whole ? ", and this seed has no box " + shown : ", and a box number is whole");
+        return false;
+    }
+
+    // BM|n toggles box n; BM|n=v turns it on if v > 0, else off
+    public static void SwitchBox(string text) {
+        text ??= "";
+        var key = "BM|" + text;
+        var eq = text.IndexOf('=');
+        if (!NamedBoxes((eq < 0 ? text : text.Substring(0, eq)).Trim(), out var first, out var last, out var problem)) {
+            Complain(key, key + ": " + problem);
+            return;
+        }
+
+        if (!SkipDeleted(ref first, last)) {
+            return;
+        }
+
+        decimal on = 0;
+        if (eq >= 0 && !Evaluate(text.Substring(eq + 1), out on, out problem)) {
+            Complain(key, key + ": " + problem);
+            return;
+        }
+
+        for (var n = first; n <= last; n++) {
+            if (!RandomizerBoxes.Deleted(n)) {
+                RandomizerBoxes.SetOff(n, eq < 0 ? !RandomizerBoxes.IsOff(n) : on <= 0);
+            }
+        }
+    }
+
+    // moves first to the first box still there; false when every one is deleted
+    private static bool SkipDeleted(ref int first, int last) {
+        while (first <= last && RandomizerBoxes.Deleted(first)) {
+            first++;
+        }
+
+        return first <= last;
+    }
+
     // BR|n=x,y,r puts box n's middle at (x, y), turned r degrees counterclockwise, each rounded to hundredths;
     // += and -= add to all three, a value left out or empty is 0, and bare BR|n puts the box back
     public static void MoveBox(string text) {
@@ -53,60 +137,89 @@ public class RandomizerInventory : SaveSerialize {
             op = '=';
         }
 
-        if (!int.TryParse(name, out var n) || !RandomizerBoxes.Exists(n)) {
-            Complain(key, key + ":this seed has no box " + name);
+        if (!NamedBoxes(name, out var first, out var last, out var problem)) {
+            Complain(key, key + ": " + problem);
             return;
         }
 
-        if (RandomizerBoxes.Deleted(n)) {
+        if (!SkipDeleted(ref first, last)) {
             return;
         }
 
-        decimal x = 0, y = 0, turn = 0;
+        decimal[] by = null;
         if (eq >= 0) {
             var fields = text.Substring(eq + 1).Split(',');
             if (fields.Length > 3 || fields.All(f => f.Trim().Length == 0)) {
-                Complain(key, key + ":a move is BR|n=x,y,r, BR|n+=x,y,r or BR|n-=x,y,r");
+                Complain(key, key + ": a move is BR|n=x,y,r, BR|n+=x,y,r or BR|n-=x,y,r");
                 return;
             }
 
-            var hundredths = new decimal[3];
+            by = new decimal[3];
             for (var i = 0; i < fields.Length; i++) {
                 if (fields[i].Trim().Length == 0) {
                     continue;
                 }
 
-                if (!Evaluate(fields[i], out var value, out var problem)) {
-                    Complain(key, key + ":" + problem);
+                if (!Evaluate(fields[i], out var value, out problem)) {
+                    Complain(key, key + ": " + problem);
                     return;
                 }
 
-                hundredths[i] = Math.Round(value * 100, MidpointRounding.AwayFromZero);
-            }
-
-            if (!RandomizerBoxes.Middle(n, out var middleX, out var middleY)) {
-                Complain(key, key + ":box " + n + " is too far out to move");
-                return;
-            }
-
-            RandomizerBoxes.Offset(n, out var wasX, out var wasY);
-            var sign = op == '-' ? -1 : 1;
-            x = op == '=' ? hundredths[0] - middleX : wasX + sign * hundredths[0];
-            y = op == '=' ? hundredths[1] - middleY : wasY + sign * hundredths[1];
-            turn = (op == '=' ? hundredths[2] : RandomizerBoxes.Rotation(n) + sign * hundredths[2]) % 36000;
-            turn = turn < 0 ? turn + 36000 : turn;
-            if (turn != 0 && !RandomizerBoxes.CanTurn(n)) {
-                Complain(key, key + ":a goal or unsafe box can't turn");
-                return;
+                by[i] = Math.Round(value * 100, MidpointRounding.AwayFromZero);
             }
         }
 
-        if (x < int.MinValue || x > int.MaxValue || y < int.MinValue || y > int.MaxValue) {
-            Complain(key, key + ":that's too far to move a box");
-            return;
+        // every box is checked before any moves, so a refused range moves nothing
+        for (var pass = 0; pass < 2; pass++) {
+            for (var n = first; n <= last; n++) {
+                if (RandomizerBoxes.Deleted(n)) {
+                    continue;
+                }
+
+                if (!Destination(n, op, by, out var x, out var y, out var turn, out problem)) {
+                    Complain(key, key + ": " + problem);
+                    return;
+                }
+
+                if (pass == 1) {
+                    RandomizerBoxes.Place(n, x, y, turn);
+                }
+            }
+        }
+    }
+
+    // where a move leaves box n, as Place takes it; by is null for a move back to its line
+    private static bool Destination(int n, char op, decimal[] by, out int x, out int y, out int turn, out string problem) {
+        x = y = turn = 0;
+        problem = null;
+        if (by == null) {
+            return true;
         }
 
-        RandomizerBoxes.Place(n, (int)x, (int)y, (int)turn);
+        if (!RandomizerBoxes.Middle(n, out var middleX, out var middleY)) {
+            problem = "box " + n + " is too far out to move";
+            return false;
+        }
+
+        RandomizerBoxes.Offset(n, out var wasX, out var wasY);
+        var sign = op == '-' ? -1 : 1;
+        var toX = op == '=' ? by[0] - middleX : wasX + sign * by[0];
+        var toY = op == '=' ? by[1] - middleY : wasY + sign * by[1];
+        turn = (int)((op == '=' ? by[2] : RandomizerBoxes.Rotation(n) + sign * by[2]) % 36000);
+        turn = turn < 0 ? turn + 36000 : turn;
+        if (turn != 0 && !RandomizerBoxes.CanTurn(n)) {
+            problem = "box " + n + " is a goal or unsafe box, which can't turn";
+            return false;
+        }
+
+        if (toX < int.MinValue || toX > int.MaxValue || toY < int.MinValue || toY > int.MaxValue) {
+            problem = "that's too far to move a box";
+            return false;
+        }
+
+        x = (int)toX;
+        y = (int)toY;
+        return true;
     }
 
     public int GetRandomizerItem(int code) {
@@ -287,6 +400,8 @@ public class RandomizerInventory : SaveSerialize {
         private Sum math;
         private readonly List<List<Clause>> anyOf = new();
 
+        public bool IsMath => math != null;
+
         public static SlotValue Parse(string text) {
             var r = new Reader(text);
             var parsed = new SlotValue();
@@ -466,6 +581,8 @@ public class RandomizerInventory : SaveSerialize {
         private decimal number;
         private bool cosine;
         private Sum inner;
+        // a computed box read's number as written, its math in inner
+        private string boxText;
 
         // the sign is parsed with its digits, so -2147483648 stays in range
         public static Atom Parse(Reader r) {
@@ -494,7 +611,7 @@ public class RandomizerInventory : SaveSerialize {
 
             var c = r.Peek();
             if (c == '{') {
-                var close = r.Text.IndexOf('}', r.At);
+                var close = Closing(r.Text, r.At);
                 if (close < 0) {
                     throw r.Fail("a { without its }");
                 }
@@ -537,6 +654,32 @@ public class RandomizerInventory : SaveSerialize {
             return atom;
         }
 
+        // the } that ends the { at from, past any pair inside it, or -1
+        private static int Closing(string text, int from) {
+            var depth = 0;
+            for (var at = from; at < text.Length; at++) {
+                depth += text[at] == '{' ? 1 : text[at] == '}' ? -1 : 0;
+                if (depth == 0) {
+                    return at;
+                }
+            }
+
+            return -1;
+        }
+
+        // {B<math>} or {B<math>.x}, the math holding a read of its own
+        private void ParseComputedBox(string read) {
+            var dot = read.LastIndexOf('.');
+            var part = dot > read.LastIndexOf('}') ? BoxPart(read.Substring(dot + 1)) : '\0';
+            kind = part == '\0' ? 'b' : part;
+            boxText = part == '\0' ? read.Substring(1) : read.Substring(1, dot - 1);
+            var r = new Reader(boxText);
+            inner = Sum.Parse(r);
+            if (r.Skip() < boxText.Length) {
+                throw r.Fail("unexpected text");
+            }
+        }
+
         private static string Digits(Reader r) {
             var from = r.At;
             while (r.At < r.Text.Length && r.Text[r.At] is >= '0' and <= '9') {
@@ -570,6 +713,11 @@ public class RandomizerInventory : SaveSerialize {
             }
 
             if (inner.Length > 1 && (inner[0] == 'B' || inner[0] == 'b')) {
+                if (inner.IndexOf('{') > 0) {
+                    ParseComputedBox(inner);
+                    return;
+                }
+
                 var dot = inner.IndexOf('.');
                 var part = dot < 0 ? 'b' : BoxPart(inner.Substring(dot + 1));
                 if (int.TryParse(dot < 0 ? inner.Substring(1) : inner.Substring(1, dot - 1), NumberStyles.None, CultureInfo.InvariantCulture, out id)
@@ -593,6 +741,12 @@ public class RandomizerInventory : SaveSerialize {
                 }
 
                 value = SinCos(value, cosine);
+            } else if (inner != null) {
+                if (!inner.Eval(out value, out problem) || !WholeBox(boxText, value, out var box, out problem)) {
+                    return false;
+                }
+
+                value = ReadBox(box, kind);
             } else {
                 value = kind switch {
                     'n' => number,
@@ -804,7 +958,8 @@ public class RandomizerInventory : SaveSerialize {
     private const string Operators = "+-*/%";
 
     private static readonly Regex SlotRef = new Regex(@"\{(-?\d+|[Bb]\d+(?:\.(?:[XxYy][Ii]?|[Rr]))?|[Tt]|[Pp][Oo][Ss]\.[XxYy]|\[(?:"
-        + string.Join("|", Actions.Select(a => string.Concat(a.Select(c => "[" + char.ToUpperInvariant(c) + char.ToLowerInvariant(c) + "]")))) + @")\])\}");
+        + string.Join("|", Actions.Select(a => string.Concat(a.Select(c => "[" + char.ToUpperInvariant(c) + char.ToLowerInvariant(c) + "]")))) + @")\]"
+        + @"|[Bb][^{}]*\{[^{}]*\}(?:[^{}]|\{[^{}]*\})*)\}");
 
     // {n} in a message is whatever slot n holds, {Bn} and {Bn.x} what box n reads, {T}, {Pos.x} and {[Jump]} the same as in math
     public static string ResolveSlots(string text) {
@@ -814,6 +969,19 @@ public class RandomizerInventory : SaveSerialize {
 
         return SlotRef.Replace(text, m => {
             var name = m.Groups[1].Value;
+            if (name.IndexOf('{') >= 0) {
+                // braces around text that only looks like a box read: just the reads inside it count
+                if (Parsed(m.Value).Problem != null) {
+                    return "{" + ResolveSlots(m.Value.Substring(1));
+                }
+
+                if (!Evaluate(m.Value, out var read, out var problem)) {
+                    Complain(m.Value, m.Value + ": " + problem);
+                }
+
+                return Show(read);
+            }
+
             if (name is "T" or "t") {
                 return Read(TickSlot).ToString();
             }
@@ -848,8 +1016,23 @@ public class RandomizerInventory : SaveSerialize {
 
     private static readonly Regex BoxRead = new Regex(@"\{\s*[Bb]([0-9]+)(?:\.(?:[XxYy][Ii]?|[Rr]))?\s*\}");
 
-    // the highest box a {Bn} read in text names, or -1
+    private static readonly Regex ComputedBoxRead = new Regex(@"\{\s*[Bb][^{}]*\{");
+
+    // the highest box the left of a BM or BR names, or -1; int.MaxValue when that's worked out in game
+    public static int HighestBoxNamed(string name) {
+        if (name.IndexOf('{') >= 0) {
+            return int.MaxValue;
+        }
+
+        return int.TryParse(name, out var n) || Range(name, out _, out n) ? n : -1;
+    }
+
+    // the same for the {Bn} reads in text
     public static int HighestBoxRead(string text) {
+        if (ComputedBoxRead.IsMatch(text ?? "")) {
+            return int.MaxValue;
+        }
+
         var named = -1;
         foreach (Match m in BoxRead.Matches(text ?? "")) {
             if (int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var n)) {

@@ -13,7 +13,7 @@ from hypothesis import event, given, settings, strategies as st
 from client_props.base import CLIENT, HERE, examples
 from client_props.cs_bridge import outcome, slice_bridge
 from client_props.strategies.pickups import (BROKEN_RULES, INT_MAX, INT_MIN, EDGE_SLOTS, EDGE_VALUES, any_code, any_id,
-                                             ACTIONS, box_offsets, box_rotations, boxes, br_stmt, fixed_boxes, held_actions, degrees, eight_places, emitted, hundredths, inventory,
+                                             ACTIONS, bm_stmt, box_offsets, box_rotations, boxes, br_stmt, many_boxes, fixed_boxes, held_actions, degrees, eight_places, emitted, hundredths, inventory,
                                              legacy_value_expr, mw_line, name_query, name_rules, ori_at, ri_stmt, slot_id,
                                              slot_message, value_expr)
 from pickups import Event, MultiworldItem, Pickup, Skill, Teleporter, Upgrade
@@ -385,7 +385,8 @@ def action_index(name):
 
 def _read_atom(inner):
     """("s", slot) for {n}, ("t", None) for {T}, ("o", 0 or 1) for {Pos.x} or {Pos.y}, ("a", action) for {[Jump]} and
-    the like; ("b", box) for {Bn}, or BOX_PARTS's kind and the box for a read with a dot."""
+    the like; ("b", box) for {Bn}, or BOX_PARTS's kind and the box for a read with a dot. A box whose number holds a
+    read of its own is that math, parsed."""
     if inner in ("T", "t"):
         return "t", None
     if len(inner) == 5 and inner[:4].upper() == "POS." and inner[4] in "xXyY":
@@ -394,6 +395,13 @@ def _read_atom(inner):
         if action_index(cs_trim(inner[1:-1])) is None:
             raise Refused
         return "a", action_index(cs_trim(inner[1:-1]))
+    if len(inner) > 1 and inner[0] in "Bb" and "{" in inner:
+        dot = inner.rfind(".")
+        part = BOX_PARTS.get(inner[dot + 1:].upper()) if dot > inner.rfind("}") else None
+        parsed = parse_slot_value(inner[1:dot] if part else inner[1:])
+        if parsed is None or parsed[0] != "sum":
+            raise Refused
+        return part or "b", parsed[1]
     if len(inner) > 1 and inner[0] in "Bb":
         dot = inner.find(".")
         num, part = (inner[1:], "") if dot < 0 else (inner[1:dot], inner[dot + 1:])
@@ -404,6 +412,16 @@ def _read_atom(inner):
     if n is None:
         raise Refused
     return "s", n
+
+
+def closing(t, at):
+    """Where the { at `at` ends, past any pair inside it, or -1."""
+    depth = 0
+    for i in range(at, len(t)):
+        depth += {"{": 1, "}": -1}.get(t[i], 0)
+        if depth == 0:
+            return i
+    return -1
 
 
 def parse_slot_value(text):
@@ -446,7 +464,7 @@ def parse_slot_value(text):
             trig = True
             return "f", (w == "COS", inner), sign == "-"
         if skip() == "{":
-            close = t.find("}", at)
+            close = closing(t, at)
             if close < 0:
                 raise Refused
             kind, n = _read_atom(cs_trim(t[at + 1:close]))
@@ -620,6 +638,38 @@ class Model:
         dx, dy = self.offsets.get(n, (0, 0))
         return (x + dx if part == "x" else y + dy) * HUNDREDTH
 
+    def whole_box(self, u):
+        """The box a computed number names, or None when it isn't whole or there is none."""
+        return u // UNIT if u is not None and u % UNIT == 0 and 0 <= u // UNIT < len(self.boxes) else None
+
+    def named_boxes(self, name):
+        """The boxes the left of a BM or BR names: n, a..b, or math with a read in it; None when refused."""
+        n, span = cs_int(name), re.fullmatch(r"([0-9]+)\s*\.\.\s*([0-9]+)", name)
+        if n is None and span and max(int(g) for g in span.groups()) <= INT_MAX:
+            lo, hi = (int(g) for g in span.groups())
+            return range(lo, hi + 1) if lo <= hi < len(self.boxes) else None
+        if n is None and "{" in name:
+            parsed = parse_slot_value(name)
+            n = self.whole_box(self.sum(parsed[1])) if parsed and parsed[0] == "sum" else None
+        return range(n, n + 1) if n is not None and 0 <= n < len(self.boxes) else None
+
+    def switch_box(self, text):
+        """Bare, flips each box named; with =v, on when v > 0."""
+        key = "BM|" + text
+        eq = text.find("=")
+        named = self.named_boxes(cs_trim(text if eq < 0 else text[:eq]))
+        if named is None:
+            return self.complain(key)
+        live = [n for n in named if not self.boxes[n][2]]
+        if not live:
+            return
+        on = self.number(text[eq + 1:]) if eq >= 0 else 0
+        if on is None:
+            return self.complain(key)
+        for n in live:
+            x, y, gone, off = self.boxes[n]
+            self.boxes[n] = (x, y, gone, not off if eq < 0 else on <= 0)
+
     def read_ori(self, part):
         if self.ori is None:
             self.complain("{Pos}")
@@ -653,6 +703,11 @@ class Model:
             v = n
         elif kind in "st":
             v = self.read(TICK_SLOT if kind == "t" else n) * UNIT
+        elif isinstance(n, tuple):
+            box = self.whole_box(self.sum(n))
+            if box is None:
+                return None
+            v = self.read_box(box, kind)
         else:
             v = self.read_ori(n) if kind == "o" else (UNIT if n in self.held else 0) if kind == "a" else self.read_box(n, kind)
         return -v if minus else v
@@ -744,12 +799,13 @@ class Model:
         op = name[-1] if eq >= 0 and name and name[-1] in "+-" else "="
         if op != "=":
             name = cs_trim(name[:-1])
-        n = cs_int(name)
-        if n is None or not 0 <= n < len(self.boxes):
+        named = self.named_boxes(name)
+        if named is None:
             return self.complain(key)
-        if self.boxes[n][2]:
+        live = [n for n in named if not self.boxes[n][2]]
+        if not live:
             return
-        x, y, turn = 0, 0, 0
+        h = None
         if eq >= 0:
             fields = text[eq + 1:].split(",")
             if len(fields) > 3 or all(not cs_trim(f) for f in fields):
@@ -761,23 +817,31 @@ class Model:
                     if v is None:
                         return self.complain(key)
                     h[i] = round_away(v, HUNDREDTH)
-            mx, my = self.boxes[n][:2]
-            if not (abs(mx) < 10 ** 9 and abs(my) < 10 ** 9):
-                return self.complain(key)
-            wx, wy = self.offsets.get(n, (0, 0))
-            sign = -1 if op == "-" else 1
-            x, y = (h[0] - mx, h[1] - my) if op == "=" else (wx + sign * h[0], wy + sign * h[1])
-            turn = (h[2] if op == "=" else self.rotations.get(n, 0) + sign * h[2]) % 36000
-            if turn and n in self.fixed:
-                return self.complain(key)
-        if not (INT_MIN <= x <= INT_MAX and INT_MIN <= y <= INT_MAX):
+        spots = [self.destination(n, op, h) for n in live]
+        if None in spots:
             return self.complain(key)
-        for table, value in ((self.offsets, (x, y)), (self.rotations, turn)):
-            if value in ((0, 0), 0):
-                table.pop(n, None)
-            else:
-                table[n] = value
-        self.moves.append(n)
+        for n, (x, y, turn) in zip(live, spots):
+            for table, value in ((self.offsets, (x, y)), (self.rotations, turn)):
+                if value in ((0, 0), 0):
+                    table.pop(n, None)
+                else:
+                    table[n] = value
+            self.moves.append(n)
+
+    def destination(self, n, op, h):
+        """Box n's (x, y) offset and turn after a move, h None for a move back to its line; None when refused."""
+        if h is None:
+            return 0, 0, 0
+        mx, my = self.boxes[n][:2]
+        if not (abs(mx) < 10 ** 9 and abs(my) < 10 ** 9):
+            return None
+        wx, wy = self.offsets.get(n, (0, 0))
+        sign = -1 if op == "-" else 1
+        x, y = (h[0] - mx, h[1] - my) if op == "=" else (wx + sign * h[0], wy + sign * h[1])
+        turn = (h[2] if op == "=" else self.rotations.get(n, 0) + sign * h[2]) % 36000
+        if turn and n in self.fixed or not (INT_MIN <= x <= INT_MAX and INT_MIN <= y <= INT_MAX):
+            return None
+        return x, y, turn
 
     def resolve(self, text):
         if "{" not in text:
@@ -785,6 +849,14 @@ class Model:
 
         def one(m):
             name = m.group(1)
+            if "{" in name:
+                parsed = parse_slot_value(m.group())
+                if parsed is None:
+                    return "{" + self.resolve(m.group()[1:])
+                v = self.value(parsed)
+                if v is None:
+                    self.complain(m.group())
+                return show((v or 0) // HUNDREDTH)
             if name in ("T", "t"):
                 return str(self.read(TICK_SLOT))
             if len(name) == 5 and name[0] in "Pp":
@@ -804,7 +876,8 @@ class Model:
                 return "0"
             return str(self.read(slot))
         actions = "|".join("".join("[%s%s]" % (c.upper(), c.lower()) for c in a) for a in ACTIONS)
-        return re.sub(r"\{(-?\d+|[Bb]\d+(?:\.(?:[XxYy][Ii]?|[Rr]))?|[Tt]|[Pp][Oo][Ss]\.[XxYy]|\[(?:" + actions + r")\])\}", one, text)
+        return re.sub(r"\{(-?\d+|[Bb]\d+(?:\.(?:[XxYy][Ii]?|[Rr]))?|[Tt]|[Pp][Oo][Ss]\.[XxYy]|\[(?:" + actions
+                      + r")\]|[Bb][^{}]*\{[^{}]*\}(?:[^{}]|\{[^{}]*\})*)\}", one, text)
 
 
 def errors():
@@ -1104,7 +1177,61 @@ class SlotExpressions(Quiet):
         self.assertEqual((offsets(), snapshot(), errors()), ({4500: (100, 200)}, {}, 0))
 
     @settings(max_examples=examples(600))
-    @given(br_stmt(), inventory, boxes, box_offsets, ori_at, box_rotations, fixed_boxes)
+    @given(bm_stmt(), inventory, st.one_of(many_boxes, many_boxes, boxes), box_offsets, ori_at, box_rotations)
+    def test_a_box_switch_matches_the_format(self, text, inv, bxs, moved, at, turned):
+        reset(inv, bxs, moved, at, turned)
+        model = Model(inv, bxs, moved, at, turned)
+        model.switch_box(text)
+        event("refused" if model.errors else "left alone" if model.boxes == bxs else "switched")
+        B.call("RandomizerInventory.SwitchBox", text)
+        self.assertEqual(B.get("RandomizerBoxes.Off"), [off for *_, off in model.boxes])
+        self.assertEqual((snapshot(), errors()), (model.inv, model.errors))
+
+    def test_box_range_and_computed_number_examples(self):
+        #      0 on, 1 off, 2 deleted, 3 on, 4 on
+        bxs = [(100 * n, -100 * n, n == 2, n == 1) for n in range(5)]
+        for text, off, errs in [
+                ("0..4=0", [0, 1, 3, 4], 0), ("0 .. 1=1", [], 0), ("0..1", [0], 0), ("2..2=0", [1], 0), ("3..3", [1, 3], 0),
+                ("0..5=0", [1], 1), ("4..3=0", [1], 1), ("0..3=1/0", [1], 1), ("2..2=1/0", [1], 0),
+                ("0-4=0", [1], 1), ("4-1=0", [1], 1), ("{8000}..4=0", [1], 1), ("0..{8000}=0", [1], 1),
+                ("{8000}=0", [1, 3], 0), ("{8000}", [1, 3], 0), ("{8000}+1=0", [1, 4], 0), ("{8000}-2=1", [], 0),
+                ("{8000}-1=0", [1], 0), ("{8000}*0.5=0", [1], 1), ("{8000}+2=0", [1], 1), ("{8000}-4=0", [1], 1),
+                ("({8000}>2)=1", [1], 1), ("1+2=0", [1], 1), ("{B{8000}.x}=0", [1, 3], 0), ("{8000}/0=1", [1], 1)]:
+            reset({8000: 3}, bxs)
+            model = Model({8000: 3}, bxs)
+            model.switch_box(text)
+            B.call("RandomizerInventory.SwitchBox", text)
+            self.assertEqual(([n for n, o in enumerate(B.get("RandomizerBoxes.Off")) if o and n != 2], errors()), (off, errs), text)
+            self.assertEqual(([n for n, b in enumerate(model.boxes) if b[3] and n != 2], model.errors), (off, errs), text)
+        for text, fixed, want in [
+                ("0..3+=1,0", [], {0: (100, 0), 1: (100, 0), 3: (100, 0)}), ("3..4-=0,1", [], {3: (0, -100), 4: (0, -100)}),
+                ("3..4+=0,0,90", [4], {}), ("3..4+=1,0", [4], {3: (100, 0), 4: (100, 0)}), ("0..5+=1,0", [], {}),
+                ("{8000}+1+=0,-0.5", [], {4: (0, -50)}), ("{8000}-=0,0.5", [], {3: (0, -50)}),
+                ("{8000}=0,{B{8000}+1.y}", [], {3: (-300, -100)}), ("{8000}=0,{B{8000}+2.y}", [], {})]:
+            reset({8000: 3}, bxs, fixed=[n in fixed for n in range(5)])
+            model = Model({8000: 3}, bxs, fixed=fixed)
+            model.move_box(text)
+            B.call("RandomizerInventory.MoveBox", text)
+            self.assertEqual((offsets(), rotations(), errors()), (want, {}, 0 if want else 1), text)
+            self.assertEqual((model.offsets, model.rotations, model.errors), (want, {}, 0 if want else 1), text)
+
+    def test_a_refused_box_number_says_what_it_came_to(self):
+        for text, want in [("{8000}+12=1", "{8000}+12 is 69, and this seed has no box 69"), ("9=1", "this seed has no box 9"),
+                           ("{8000}*0.5=1", "{8000}*0.5 is 28.5, and a box number is whole"), ("1..9=1", "this seed has no box 9"),
+                           ("8..9=1", "this seed has no box 8"), ("1..0=1", "a range goes from low to high"),
+                           ("0={B{8000}.x}", "{8000} is 57, and this seed has no box 57")]:
+            reset({8000: 57}, [(0, 0, False, False)] * 2)
+            B.call("RandomizerInventory.SwitchBox", text)
+            self.assertEqual(B.get("Randomizer.Errors"), ["BM|" + text + ": " + want])
+
+    def test_the_highest_box_a_statement_names(self):
+        for name, want in [("3", 3), ("3..7", 7), ("{8000}", INT_MAX), ("x", -1), ("", -1)]:
+            self.assertEqual(B.call("RandomizerInventory.HighestBoxNamed", name), want, name)
+        for text, want in [("{B{8000}.x}", INT_MAX), ("{ b2+{8000}}", INT_MAX), ("{B2} {8000}", 2), ("{8000}", -1)]:
+            self.assertEqual(B.call("RandomizerInventory.HighestBoxRead", text), want, text)
+
+    @settings(max_examples=examples(600))
+    @given(br_stmt(), inventory, st.one_of(many_boxes, many_boxes, boxes), box_offsets, ori_at, box_rotations, fixed_boxes)
     def test_a_box_move_matches_the_format(self, text, inv, bxs, moved, at, turned, fixed):
         reset(inv, bxs, moved, at, turned, fixed)
         model = Model(inv, bxs, moved, at, turned, [i for i, f in enumerate(fixed) if f])
@@ -1168,7 +1295,7 @@ class SlotExpressions(Quiet):
     @given(st.one_of(st.text(max_size=20), value_expr()), inventory, boxes, ori_at)
     def test_slot_expressions_never_throw(self, text, inv, bxs, at):
         reset(inv, bxs, at=at)
-        for fn in ("ParseValue", "Apply", "ResolveSlots", "MoveBox"):
+        for fn in ("ParseValue", "Apply", "ResolveSlots", "MoveBox", "SwitchBox"):
             self.assertEqual(outcome(B.call, "RandomizerInventory." + fn, text)[0], "ok", fn)
 
 

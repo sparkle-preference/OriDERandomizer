@@ -43,6 +43,10 @@ static class RandomizerBoxes {
 
     public static bool IsOn(int box) { return !Gone[box] && !Off[box]; }
 
+    public static bool IsOff(int box) { return Off[box]; }
+
+    public static void SetOff(int box, bool off) { Off[box] = off; }
+
     public static bool Middle(int box, out long x, out long y) {
         x = MiddleX[box];
         y = MiddleY[box];
