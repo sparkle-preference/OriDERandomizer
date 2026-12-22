@@ -1145,6 +1145,11 @@ class EnemyLines(unittest.TestCase):
         self.assertIsNone(enemyroll.rolls_of(line))
         self.assertIsNone(client_rolls(line))
 
+    def test_a_kind_takes_the_spots_the_server_rolls_it_at(self):
+        # the table's version covers neither side's kinds
+        self.assertEqual(B.get("RandomizerEnemyData.Kinds"), ["|".join([k["name"], " ".join(k["spots"]), " ".join(k["flags"])] + k["prefabs"])
+                                                              for k in enemyroll.table()["kinds"]])
+
     @settings(max_examples=examples(60))
     @given(S.enemy_opts(), S.seed_strings)
     def test_enemy_options_read_back_as_written(self, opts, seed):

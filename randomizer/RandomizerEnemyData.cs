@@ -14,7 +14,7 @@ public static class RandomizerEnemyData {
         "Rhinos|rhino floor|bash drowns|armouredRammingEnemy",
         "Birds|air water shark|bash|dashOwlEnemy",
         "Elementals|air shark||floatTurretEnemyFire|floatTurretEnemyWood|floatingRockLaserEnemy",
-        "Swarms|air shark|bash|swarmEnemyLarge|swarmEnemyLargeFire|swarmEnemyMedium",
+        "Swarms|floor|bash|swarmEnemyLarge|swarmEnemyLargeFire|swarmEnemyMedium",
         "Spiders|air shark|bash|shootingSpiderEnemy|spreadshotSpiderEnemy",
         "Fish|air water|bash|fishEnemy",
         "Sharks|shark floor||jumpShootSharkEnemy|jumpShootSharkEnemyFire",

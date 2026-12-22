@@ -221,7 +221,7 @@ public static class RandomizerEnemies {
     // a slime admitted to a water spot faces the surface within this reach that admitted it
     public static float WaterReach = 8f;
 
-    // a flier at a shark's spot hovers this far above it (the spot sits in the lava or the pool)
+    // any other enemy at a shark's spot starts this far above it (the spot sits in the lava, the pool or the floor)
     public static float SharkLift = 6f;
 
     // a drop slime away from a roof hangs this far under the ceiling above its spot, as vanilla's do
@@ -287,7 +287,7 @@ public static class RandomizerEnemies {
         var t = maker.transform;
         var pose = new[] { t.position, t.eulerAngles, t.localScale };
         if (maker != target) {
-            t.position = target.transform.position + (spot == "shark" && Takes(variant.Kind, "air") ? Vector3.up * SharkLift : Vector3.zero);
+            t.position = target.transform.position + (spot == "shark" && variant.Kind.Name != "Sharks" ? Vector3.up * SharkLift : Vector3.zero);
             t.rotation = !variant.Kind.Clings ? Quaternion.identity : ownKind.Clings ? Upright(target.transform) : Quaternion.Euler(0f, 0f, gravity);
             Vector3 toward;
             if (spot == "water" && variant.Kind.Clings && SurfaceNear(target.transform.position, WaterReach, out toward)) {
