@@ -1209,13 +1209,14 @@ class Seed(unittest.TestCase):
         self.assertEqual(out, want)
 
     @settings(max_examples=examples(40))
-    @given(seed_files(), st.lists(st.text(st.sampled_from("0123456789b,"), max_size=12), min_size=1, max_size=3))
-    def test_new_rolls_replace_their_line_and_keep_the_first_backup(self, seed, bodies):
+    @given(seed_files(), st.lists(st.text(st.sampled_from("0123456789b,"), max_size=12), min_size=1, max_size=3), st.booleans())
+    def test_new_rolls_replace_their_line_and_keep_the_first_backup(self, seed, bodies, tagged):
         text = seed_text(*seed)
         lines = text.replace("\r\n", "\n").split("\n")
         head, rest = lines[0], lines[1:]
         eol = "\r\n" if "\r\n" in text else "\n"
-        original = eol.join([head, "//EnemyRolls=v:"] + rest)
+        shut = ["//EnemyShut=AAAB"] if tagged else []
+        original = eol.join([head, "//EnemyRolls=v:"] + shut + rest)
         with scratch() as d:
             path = os.path.join(d, "randomizer.dat")
             with open(path, "wb") as f:
@@ -1226,5 +1227,6 @@ class Seed(unittest.TestCase):
             with open(path + ".before-boxes", "rb") as f:
                 backup = f.read().decode("utf-8")
         saved = [modern(l) if l.startswith("BX|") and B.call("PracticeGlue.Parses", l) else l for l in rest]
-        self.assertEqual(out, eol.join([head, "//EnemyRolls=v:" + bodies[-1]] + saved))
+        # the paths the old rolls shut go with them
+        self.assertEqual(out, eol.join([head, "//EnemyRolls=v:" + bodies[-1]] + (shut if not any(bodies) else []) + saved))
         self.assertEqual(backup, original)

@@ -86,11 +86,22 @@ public class SeedBoxes {
         get { return lines.FirstOrDefault(IsRolls); }
     }
 
-    // rewritten in place; a seed without the line gets none
+    // the paths the seed's own rolls shut
+    private static bool IsShut(string line) {
+        return line.StartsWith("//EnemyShut=", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // rewritten in place, and the old rolls' shut paths go; a seed without the line gets none
     public void SetEnemyRolls(string line) {
         var i = lines.FindIndex(IsRolls);
         if (i >= 0 && lines[i] != line) {
             lines[i] = line;
+            var shut = lines.FindIndex(IsShut);
+            if (shut >= 0) {
+                lines.RemoveAt(shut);
+                Shift(shut, -1);
+            }
+
             Dirty = true;
             Revision++;
         }
@@ -191,7 +202,7 @@ public class SeedBoxes {
 
     // every line but the boxes and the enemy lines, the things saves here change: what tells one seed from another
     private static string Unboxed(string text) {
-        return string.Join("\n", text.Replace("\r\n", "\n").Split('\n').Where(line => !RandomizerBox.IsLine(line) && !IsRolls(line) && !IsMults(line)).ToArray());
+        return string.Join("\n", text.Replace("\r\n", "\n").Split('\n').Where(line => !RandomizerBox.IsLine(line) && !IsRolls(line) && !IsShut(line) && !IsMults(line)).ToArray());
     }
 
     // what is on disk replaces every unsaved edit

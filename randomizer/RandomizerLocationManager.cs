@@ -80,13 +80,15 @@ public class RandomizerLocationManager {
 
         var entrance = Randomizer.Entrance;
         var shards = Randomizer.Shards;
+        var shut = ShutPaths;
         if (s_logicLastUpdated == DateTime.MinValue || File.GetLastWriteTime("areas.ori") > s_logicLastUpdated || !paths.SetEquals(s_lastLogicPaths)
-                || entrance != s_lastLogicEntrance || shards != s_lastLogicShards) {
-            Areas = OriParse.Parse("areas.ori", paths, entrance ? RandomizerEntrances.Names : null, shards);
+                || entrance != s_lastLogicEntrance || shards != s_lastLogicShards || !shut.SetEquals(s_lastLogicShut)) {
+            Areas = OriParse.Parse("areas.ori", paths, entrance ? RandomizerEntrances.Names : null, shards, shut);
             s_logicLastUpdated = File.GetLastWriteTime("areas.ori");
             s_lastLogicPaths = paths;
             s_lastLogicEntrance = entrance;
             s_lastLogicShards = shards;
+            s_lastLogicShut = shut;
 
             foreach (var location in LocationsByName.Values) {
                 location.Reachable = false;
@@ -487,6 +489,11 @@ public class RandomizerLocationManager {
     private static bool s_lastLogicEntrance;
 
     private static bool s_lastLogicShards;
+
+    private static HashSet<int> s_lastLogicShut;
+
+    // the paths this seed's enemies shut, from its //EnemyShut= line; empty without one, so every path counts
+    public static HashSet<int> ShutPaths = new HashSet<int>();
 
     private static Dictionary<string, string> stupidBullshit = new Dictionary<string, string> {
         { "-159,-114,force", "SpiritTreeRefined" },

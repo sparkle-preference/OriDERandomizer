@@ -122,6 +122,7 @@ public static class Randomizer {
             SpawnScene = null;
             ShouldHideGladesStart = false;
             RandomizerLocationManager.KeyTiers = null;
+            RandomizerLocationManager.ShutPaths = new HashSet<int>();
 
             // a practice session never reads the seed; its segment brings its own enemy lines
             if (PracticeController.Active) {
@@ -1944,6 +1945,11 @@ public static class Randomizer {
 
         if (meta.ToLower().StartsWith("enemymults=")) {
             RandomizerEnemies.SetMults(meta.Substring("enemymults=".Length));
+            return;
+        }
+
+        if (meta.ToLower().StartsWith("enemyshut=")) {
+            RandomizerLocationManager.ShutPaths = Protogen.OriParse.ReadShut(meta.Substring("enemyshut=".Length));
             return;
         }
 

@@ -1,8 +1,10 @@
 """Client logic (protogen) against the server's tracker: reachability, logic flags, locations and keystone doors."""
+import base64
 import os
 import re
 import shutil
 import unittest
+from unittest import mock
 
 from hypothesis import given, settings, strategies as st
 
@@ -14,9 +16,10 @@ from client_props.strategies.logic import (EVENTS, PATHSETS, PRESETS, SKILLS, SP
 from enums import KeyMode, LogicPath, Variation, presets
 from reachable import Map, PlayerState, initial_area_by_spawn
 from seedbuilder.entrances import SHARD_TELEPORTERS
-from seedbuilder import generator
+from seedbuilder import enemyroll, enemytags, generator
 from seedbuilder.generator import SPAWN_SPOTS, keysanity_map, warp_targets2
 from seedbuilder.oriparse import get_areas, get_path_tags, hardest_pathset_from_tags
+from test.strategies.seedgen import enemy_opts, seed_strings
 from util import get_preset_from_paths
 
 AREAS = os.path.join(SERVER, "seedbuilder", "areas.ori")
@@ -93,7 +96,7 @@ def without_server_dropped_lines():
 def setUpModule():
     global B, G, SERVER_VIEW
     os.makedirs(WORK, exist_ok=True)
-    sources = scratch_protogen() + [os.path.join(CLIENT, "randomizer", "RandomizerLocationData.cs")]
+    sources = scratch_protogen() + [os.path.join(CLIENT, "randomizer", f) for f in ("RandomizerLocationData.cs", "ZipStore.cs")]
     B = slice_bridge("logic", sources, extra=[os.path.join(CS, "Stubs.cs"), os.path.join(CS, "LogicGlue.cs")])
     G = slice_bridge("logic-game", [], extra=[os.path.join(CS, "GameGlue.cs")], game=True)
     SERVER_VIEW = without_server_dropped_lines()
@@ -102,22 +105,22 @@ def setUpModule():
 
 # --- both reaches ---
 
-def client_reach(held, paths, closed=False, open_world=False, spawn="Glades", doors=(), areas=None):
-    """The client's reachable names for held, with Map<i> spelled as the tracker's MS<i>."""
+def client_reach(held, paths, closed=False, open_world=False, spawn="Glades", doors=(), areas=None, shut=""):
+    """The client's reachable names for held, with Map<i> spelled as the tracker's MS<i>; shut: an //EnemyShut= line's body."""
     names = B.call("LogicGlue.Reach", areas or AREAS, list(paths), sorted(held.skills), sorted(held.events),
                    sorted(TP_IDS[t] for t in held.tps), 3 + held.hc, held.ec, held.ks, held.ms, held.ac,
-                   not closed, open_world, initial_area_by_spawn[spawn], list(doors))
+                   not closed, open_world, initial_area_by_spawn[spawn], list(doors), shut)
     return {"MS" + n[3:] if re.match(r"Map\d$", n) else n for n in names}
 
 
-def server_reach(held, paths, closed=False, open_world=False, spawn="Glades"):
+def server_reach(held, paths, closed=False, open_world=False, spawn="Glades", **enemy):
     """The tracker's reachable names for held, read through PlayerState as seed pickups."""
     picks = [ID_BY_NAME[n] + (1,) for n in sorted(held.skills | held.events | held.tps)]
     picks += [(code, 1, n) for code, n in (("HC", held.hc), ("EC", held.ec), ("KS", held.ks), ("MS", held.ms),
                                             ("AC", held.ac)) if n]
     state = PlayerState([(code, str(pid), n, False) for code, pid, n in picks])
     modes = list(paths) + (["CLOSED_DUNGEON"] if closed else []) + (["OPEN_WORLD"] if open_world else [])
-    reached = set(Map.get_reachable_areas(state, modes, spawn, need_reached_with=False))
+    reached = set(Map.get_reachable_areas(state, modes, spawn, need_reached_with=False, **enemy))
     # the tracker's FronkeyFight extra names no areas.ori node
     reached.discard("SunkenGladesFirstEC")
     return reached
@@ -230,6 +233,100 @@ class Reach(unittest.TestCase):
         for ms, maps in ((8, 7), (9, 8), (10, 8), (11, 9)):
             held = EVERYTHING._replace(ks=0, ms=ms)
             self.assertEqual(len(progressive(client_reach(held, preset_paths("Casual")))), maps, ms)
+
+
+# --- enemy rolls ---
+
+TAGGED = get_areas()
+
+
+def shut_body(rolls, floors):
+    """What the server writes after //EnemyShut= for these rolls; empty when they shut nothing."""
+    return (enemytags.EnemyLogic(rolls, TAGGED, floors).shut_line() or enemytags.SHUT_PREFIX)[len(enemytags.SHUT_PREFIX):]
+
+
+@st.composite
+def enemy_rolls(draw, paths):
+    """(rolls, whether the world plays the enemy minimums): repaired for these paths as a seed's are, or left free."""
+    seed, opts, floors = draw(seed_strings), draw(enemy_opts()), draw(st.booleans())
+    if draw(st.booleans()):
+        return enemytags.roll_world(seed, 1, opts, enemytags.path_tags(paths), meta=TAGGED, floors=floors), floors
+    return enemyroll.roll(seed, 1, opts), floors
+
+
+def lureless():
+    """areas.ori with every Lure line in a path set no preset holds: the tracker files a line under its hardest set alone,
+    so it would count some without their lure set."""
+    path = os.path.join(WORK, "areas_lureless.ori")
+    with open(path, "wb") as f:
+        f.write("\n".join(raw.replace(tokens[0], "insane", 1) if tokens and "Lure" in tokens else raw
+                          for raw, tokens in ((raw, path_tokens(raw)) for raw in areas_lines())).encode("utf-8"))
+    return get_areas(path)
+
+
+class EnemyShut(unittest.TestCase):
+    """A seed's //EnemyShut= line gives the game's map the tracker's logic, less the purple door kill rules."""
+
+    @classmethod
+    def setUpClass(cls):
+        for patch in (mock.patch.object(enemyroll, "arena_threats", return_value={}), mock.patch.object(Map, "enemy_edges", {}),
+                      mock.patch.object(Map, "areas", {}), mock.patch.object(Map, "meta", None),
+                      mock.patch("reachable.get_areas", return_value=lureless())):
+            patch.start()
+            cls.addClassCleanup(patch.stop)
+
+    @settings(max_examples=examples(60))
+    @given(st.data())
+    def test_a_rolled_seed_reaches_what_the_tracker_says(self, data):
+        world = data.draw(preset_worlds(ks=st.integers(0, 40)))
+        paths, rest = enemy_rando_paths(world[1]), world[2:]
+        rolls, floors = data.draw(enemy_rolls(paths))
+        shut = shut_body(rolls, floors)
+        for held in [world[0], world[0]._replace(ks=0)] + data.draw(st.lists(helds(ms=st.integers(0, 11)), max_size=3)):
+            if rest[0]:
+                held = held._replace(tps=held.tps - {"TPGinso", "TPHoru"})
+            client = client_reach(held, paths, *rest, shut=shut)
+            client, tracker = masked(held, client, server_reach(held, paths, *rest, enemy_rolls=rolls, enemy_floors=floors))
+            self.assertEqual(sorted(tracker - client), [], held)
+            if not holds_keystones(held):
+                self.assertEqual(sorted(client - tracker), [], held)
+
+    def test_a_shut_free_way_is_left_out_whatever_follows_it(self):
+        path = os.path.join(WORK, "free_ways.ori")
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("home: SunkenGladesRunaway\n\tconn: Ledge\n\tconn: Shelf\n\tconn: Roof\nhome: Shelf\n\tpickup: Cell\n"
+                    "\tconn: Attic\n\t\tcasual Free\nhome: Ledge\nhome: Roof\nhome: Attic\n")
+        keys = sorted(enemytags.path_key("SunkenGladesRunaway", target) for target in ("Ledge", "Roof"))
+        shut = base64.b64encode(b"".join(k.to_bytes(3, "big") for k in keys)).decode()
+        rows = [row[:2] for row in B.call("LogicGlue.Conns", path, ["casual-core"], shut) if not row[1].startswith("Map")]
+        self.assertEqual(rows, [["SunkenGladesRunaway", "Shelf"], ["Shelf", "Cell"], ["Shelf", "Attic"]])
+
+    def test_a_seed_that_shuts_other_paths_parses_areas_ori_again(self):
+        with open(os.path.join(os.path.dirname(G.exe), "areas.ori"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("home: SunkenGladesRunaway\n\tconn: Ledge\n\t\tcasual Bash\n\t\tcasual Stomp\nhome: Ledge\n")
+        bash, stomp = (enemytags.path_key("SunkenGladesRunaway", "Ledge", "casual " + skill) for skill in ("Bash", "Stomp"))
+        maps = 9  # Parse hangs these off the start in any file
+        seeds = (([], [True, maps + 2]), ([bash], [True, maps + 1]), ([bash], [False, maps + 1]), ([stomp], [True, maps + 1]),
+                 ([bash, stomp], [True, maps]), ([], [True, maps + 2]))
+        self.assertEqual([G.call("GameGlue.SeedLogic", shut) for shut, _ in seeds], [want for _, want in seeds])
+
+    def test_both_sides_give_a_path_the_same_key(self):
+        for home, target in enemytags.compiled(TAGGED)[0]:
+            for words in TAGGED["homes"][home]["conns"][target]["words"] or [""]:
+                path = (home, target, words)
+                self.assertEqual(B.call("OriParse.PathKey", *path), enemytags.path_key(*path), path)
+
+    @settings(max_examples=examples(40))
+    @given(st.sets(st.integers(0, 0xffffff)))
+    def test_a_line_reads_back_as_the_keys_it_names(self, keys):
+        body = base64.b64encode(b"".join(k.to_bytes(3, "big") for k in sorted(keys))).decode()
+        self.assertEqual(set(B.call("OriParse.ReadShut", body)), keys)
+
+    def test_a_malformed_line_does_not_read(self):
+        for body in ("x", "AAA", "AAAA=", "!!!!", "AA==", "AAA=", "AAAAAA=="):
+            with self.assertRaises(CsError, msg=body) as thrown:
+                B.call("OriParse.ReadShut", body)
+            self.assertEqual(thrown.exception.type, "System.FormatException", body)
 
 
 class Monotone(unittest.TestCase):
@@ -517,12 +614,12 @@ class Entrance(unittest.TestCase):
         self.assertEqual(sorted(row[0] for row in entrance_doors() if row[0] not in nodes), [])
 
     @settings(max_examples=examples(12))
-    @given(any_paths())
-    def test_an_entrance_parse_drops_door_conns_and_keys_away_from_their_doors(self, paths):
+    @given(any_paths(), st.just("") | seed_strings.map(lambda seed: shut_body(enemyroll.roll(seed, 1, None), True)))
+    def test_an_entrance_parse_drops_door_conns_and_keys_away_from_their_doors(self, paths, shut):
         doors = [row[0] for row in entrance_doors()]
-        plain = B.call("LogicGlue.Conns", AREAS, list(paths))
+        plain = B.call("LogicGlue.Conns", AREAS, list(paths), shut)
         got = sorted((s, d, tuple(sorted(req.split(", ")))) for s, d, req in
-                     B.call("LogicGlue.EntranceConns", AREAS, list(paths), doors))
+                     B.call("LogicGlue.EntranceConns", AREAS, list(paths), doors, shut))
         self.assertEqual(got, entrance_view(plain, set(doors)))
 
     def test_a_dungeon_key_gates_only_its_own_outer_door_from_outside(self):

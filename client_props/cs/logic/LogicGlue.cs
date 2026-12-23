@@ -9,12 +9,19 @@ using ProtogenStubs;
 public static class LogicGlue {
     static readonly Dictionary<string, AreaGraph> Graphs = new Dictionary<string, AreaGraph>();
 
-    // a run never rewrites a file it has parsed, so a graph is cached by file and path set
-    static AreaGraph Graph(string file, List<string> sets) {
-        var key = file + "|" + string.Join(",", sets.OrderBy(s => s, StringComparer.Ordinal).ToArray());
+    static string lastShut = "";
+
+    // a run never rewrites a file it has parsed, so a graph is cached by file and path set; of those with a
+    // //EnemyShut= body, only the last
+    static AreaGraph Graph(string file, List<string> sets, string shut = "") {
+        var key = file + "|" + string.Join(",", sets.OrderBy(s => s, StringComparer.Ordinal).ToArray()) + "|" + shut;
         AreaGraph graph;
         if (!Graphs.TryGetValue(key, out graph)) {
-            graph = OriParse.Parse(file, new HashSet<string>(sets));
+            graph = OriParse.Parse(file, new HashSet<string>(sets), null, false, OriParse.ReadShut(shut));
+            if (shut != "") {
+                Graphs.Remove(lastShut);
+                lastShut = key;
+            }
             Graphs[key] = graph;
         }
         return graph;
@@ -47,7 +54,7 @@ public static class LogicGlue {
     // UpdateReachableWorker's additions to FromCharacter; opened doors index RandomizerLocationData.KeystoneDoors
     public static List<string> Reach(string file, List<string> sets, List<string> skills, List<string> events,
         List<string> teleporters, int cells, int energy, int keystones, int mapstones, int points,
-        bool open, bool openWorld, string start, List<int> openedDoors) {
+        bool open, bool openWorld, string start, List<int> openedDoors, string shut = "") {
         var inventory = Held(skills, events, teleporters, cells, energy, keystones, mapstones, points);
         inventory.Unlocks.Add("Mapstone");
         if (open) {
@@ -61,7 +68,7 @@ public static class LogicGlue {
             var parts = RandomizerLocationData.KeystoneDoors[index].Split();
             primed.GetOrPut(parts[0], () => new HashSet<string>()).Add(parts[1]);
         }
-        var reached = OriReachable.Reachable(Graph(file, sets), inventory, start, primed);
+        var reached = OriReachable.Reachable(Graph(file, sets, shut), inventory, start, primed);
         return reached.OrderBy(n => n, StringComparer.Ordinal).ToList();
     }
 
@@ -70,13 +77,13 @@ public static class LogicGlue {
     }
 
     // every conn as [source, destination, requirement]; a null endpoint reads as null
-    public static List<List<string>> Conns(string file, List<string> sets) {
-        return Rows(Graph(file, sets));
+    public static List<List<string>> Conns(string file, List<string> sets, string shut = "") {
+        return Rows(Graph(file, sets, shut));
     }
 
     // Conns as an Entrance seed parses them, doors being its shuffled door table
-    public static List<List<string>> EntranceConns(string file, List<string> sets, List<string> doors) {
-        return Rows(OriParse.Parse(file, new HashSet<string>(sets), doors));
+    public static List<List<string>> EntranceConns(string file, List<string> sets, List<string> doors, string shut = "") {
+        return Rows(OriParse.Parse(file, new HashSet<string>(sets), doors, false, OriParse.ReadShut(shut)));
     }
 
     // EntranceConns on a Shards seed

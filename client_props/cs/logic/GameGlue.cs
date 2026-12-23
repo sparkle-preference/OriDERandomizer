@@ -30,6 +30,17 @@ public static class GameGlue {
         return rows;
     }
 
+    // InitializeLogic for a seed with these shut paths, on the areas.ori beside this exe: [whether it parsed it, conns in the graph]
+    public static List<object> SeedLogic(List<int> shut) {
+        Randomizer.SeedMeta = "Casual,Clues,EnemyRando|seed";
+        Randomizer.SpawnWith = "";
+        RandomizerLocationManager.ShutPaths = new HashSet<int>(shut);
+        RandomizerLocationManager.HaveDownloadedAreas = true;
+        var before = RandomizerLocationManager.Areas;
+        RandomizerLocationManager.InitializeLogic();
+        return new List<object> { RandomizerLocationManager.Areas != before, RandomizerLocationManager.Areas.Connections.Count };
+    }
+
     // RandomizerEntrances.Doors as [name, x, y, key] rows, in table order
     public static List<List<object>> EntranceDoors() {
         var rows = new List<List<object>>();

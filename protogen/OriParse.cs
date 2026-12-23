@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace Protogen {
     public static class OriParse {
         // entranceDoors: the shuffled doors of an Entrance seed, null on any other seed; shards: its key mode is Shards
-        public static AreaGraph Parse(string filename, HashSet<string> logicSets, ICollection<string> entranceDoors = null, bool shards = false) {
+        // shut: the PathKeys an enemy roll leaves out of the logic
+        public static AreaGraph Parse(string filename, HashSet<string> logicSets, ICollection<string> entranceDoors = null, bool shards = false, HashSet<int> shut = null) {
             var nodeDictionary = new Dictionary<string, Node>();
             var connections = new List<Connection>();
             Node currentHome = null;
@@ -35,7 +37,7 @@ namespace Protogen {
                         break;
                     case "home:":
                         if (currentDestination != null && currentHome != null && !hasPath) {
-                            connections.Add(new Connection(currentHome, currentDestination, new Inventory()));
+                            AddPath(connections, shut, currentHome, currentDestination, "", new Inventory());
                             hasPath = true;
                         }
 
@@ -44,7 +46,7 @@ namespace Protogen {
                     case "pickup:":
                     case "conn:":
                         if (currentDestination != null && currentHome != null && !hasPath) {
-                            connections.Add(new Connection(currentHome, currentDestination, new Inventory()));
+                            AddPath(connections, shut, currentHome, currentDestination, "", new Inventory());
                         }
 
                         currentDestination = nodeDictionary.GetOrPut(segments[1].Trim(), () => new Node(segments[1].Trim(), NodeType.Anchor));
@@ -55,7 +57,7 @@ namespace Protogen {
                         lineMask &= ~pathMask;
                         if (lineMask == 0) {
                             var inventory = ParseRequirement(segments.Skip(1));
-                            connections.Add(new Connection(currentHome, currentDestination, inventory));
+                            AddPath(connections, shut, currentHome, currentDestination, string.Join(" ", segments), inventory);
                         }
 
                         hasPath = true;
@@ -79,6 +81,33 @@ namespace Protogen {
                 nodeDictionary.Values.ToList(),
                 connections
             );
+        }
+
+        // words: the path's line up to its comment, empty for a conn with no path lines
+        private static void AddPath(List<Connection> connections, HashSet<int> shut, Node home, Node target, string words, Inventory requirement) {
+            if (shut == null || shut.Count == 0 || !shut.Contains(PathKey(home?.Name, target?.Name, words))) {
+                connections.Add(new Connection(home, target, requirement));
+            }
+        }
+
+        // enemytags.path_key: what a seed's //EnemyShut= line calls a path
+        public static int PathKey(string home, string target, string words) {
+            return (int)(ZipStore.Crc32(Encoding.UTF8.GetBytes(home + " " + target + " " + words)) & 0xffffff);
+        }
+
+        // the keys on an //EnemyShut= line (enemytags.shut_line): base64, three bytes apiece
+        public static HashSet<int> ReadShut(string line) {
+            var bytes = Convert.FromBase64String(line);
+            if (bytes.Length % 3 != 0) {
+                throw new FormatException("expected three bytes a path");
+            }
+
+            var shut = new HashSet<int>();
+            for (var i = 0; i < bytes.Length; i += 3) {
+                shut.Add(bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2]);
+            }
+
+            return shut;
         }
 
         // generator.py keysOnlyForDoors and randomize_entrances: a dungeon key gates only its own outer door
