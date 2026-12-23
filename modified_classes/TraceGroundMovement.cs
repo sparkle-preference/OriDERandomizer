@@ -63,7 +63,8 @@ public class TraceGroundMovement : SaveSerialize, IDamageReciever, ISuspendable 
             vector -= Down * 0.05f;
             transform.position = vector;
             if (m_rigidbody.SweepTest(Down, out var raycastHit, 1f)) {
-                vector += RandomizerBonusSkill.TimeScale(Down * raycastHit.distance);
+                // the snap to its surface, not movement: Timewarp leaves it whole
+                vector += Down * raycastHit.distance;
             }
         }
 
