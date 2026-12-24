@@ -84,13 +84,19 @@ public class RandomizerBox {
         };
 
         box.ParseFlags(fields[1], line);
+
+        var hasItem = fields.Length > 4 && !string.IsNullOrEmpty(fields[4]);
+        if (box.Color == DefaultColor && hasItem) {
+            box.Color = box.Once ? OnceItemColor : RepeatItemColor;
+        }
+
         box.ParseShape(fields[2], line);
 
         if (fields.Length > 3 && !string.IsNullOrEmpty(fields[3])) {
             box.SetColor(fields[3], line);
         }
 
-        if (fields.Length > 4 && !string.IsNullOrEmpty(fields[4])) {
+        if (hasItem) {
             var parts = fields[4].Split(['|'], 2);
             if (parts.Length == 1) {
                 Randomizer.log($"Item for box contains only an action, missing the value (the part after the '|') in line {line}");
@@ -114,7 +120,7 @@ public class RandomizerBox {
         return box;
     }
 
-    public void ParseFlags(string flagsString, string line) {
+    private void ParseFlags(string flagsString, string line) {
         var flags = flagsString.Split(',').Select(f => f.Split(['='], 2));
 
         foreach (var flag in flags) {
@@ -219,7 +225,7 @@ public class RandomizerBox {
                 }
                 case "solid":
                     Solid = true;
-                    Color = new Color(0.55f, 0.58f, 0.62f, 0.55f);
+                    Color = new Color32(140, 148, 158, 140);
                     break;
                 case "unsafe":
                     Unsafe = true;
@@ -257,18 +263,18 @@ public class RandomizerBox {
                 }
                 case "goal":
                     Goal = true;
-                    Color = new Color(0.2f, 0.9f, 0.35f, 0.25f);
+                    Color = new Color32(51, 230, 89, 64);
                     break;
                 case "kill":
                     Item = new RandomizerAction("RB", "3");
-                    Color = new Color(0.9f, 0.2f, 0.2f, 0.25f);
+                    Color = new Color32(230, 51, 51, 64);
                     break;
                 case "item":
                     Once = true;
-                    Color = new Color(0.25f, 0.75f, 1f, 0.25f);
+                    Color = OnceItemColor;
                     break;
                 case "ritem":
-                    Color = new Color(0.5f, 0.85f, 1f, 0.25f);
+                    Color = RepeatItemColor;
                     break;
                 case "none":
                 case "tombstone":
@@ -506,7 +512,7 @@ public class RandomizerBox {
     // May not be simplified if the box was never (successfully) initialized.
     public List<object> SimplifiedShape = [];
 
-    public Color32 Color { get; private set; } = new(128, 128, 128, 64);
+    public Color32 Color { get; private set; } = DefaultColor;
 
     public bool Invisible { get; private set; }
 
@@ -549,6 +555,12 @@ public class RandomizerBox {
     public Vector2 Pivot;
 
     public int BoxNumber = -1;
+
+    private static readonly Color32 DefaultColor = new(128, 128, 128, 64);
+
+    private static readonly Color32 OnceItemColor = new(64, 192, 255, 64);
+
+    private static readonly Color32 RepeatItemColor = new(128, 217, 255, 64);
 
     public const string Prefix = "BX|";
 

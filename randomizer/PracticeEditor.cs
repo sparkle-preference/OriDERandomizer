@@ -28,11 +28,12 @@ public static class PracticeEditor {
     }
 
     private enum BoxType {
-        [Description("Item (1)")] Item,
-        [Description("Solid (2)")] Solid,
-        [Description("Kill (3)")] Kill,
-        [Description("Unsafe (4)")] Unsafe,
-        [Description("Goal (5)")] Goal,
+        [Description("None / Repeat Item (1)")] None,
+        [Description("Item (Once) (2)")] Item,
+        [Description("Solid (3)")] Solid,
+        [Description("Kill (4)")] Kill,
+        [Description("Unsafe (5)")] Unsafe,
+        [Description("Goal (6)")] Goal,
     }
 
     public static bool Active;
@@ -413,8 +414,13 @@ public static class PracticeEditor {
             return;
         }
 
+        // Core.Input *must* be used from FixedUpdate, while Input *must* be used from Update,
+        // otherwise edges (pressed/released this frame) don't always work.
+        // Cursor position is an exception since it doesn't have an edge.
+        var at = World(Core.Input.CursorPosition);
+
         if (!underMenu) {
-            HandleKeys();
+            HandleKeys(at);
         }
 
         // Unfortunately OnGUI runs after Update, so we can't consume/block any events there
@@ -424,10 +430,6 @@ public static class PracticeEditor {
         guiRect = new Rect(guiRect.min * guiScale, guiRect.size * guiScale);
         var overGui = guiRect.Contains(mousePos) || underMenu;
 
-        // Core.Input *must* be used from FixedUpdate, while Input *must* be used from Update,
-        // otherwise edges (pressed/released this frame) don't always work.
-        // Cursor position is an exception since it doesn't have an edge.
-        var at = World(Core.Input.CursorPosition);
         // right click stands Ori where you are looking, which is how the scenes there load
         if (Input.GetMouseButtonDown(1) && !overGui) {
             Characters.Sein.Position = at;
@@ -512,7 +514,8 @@ public static class PracticeEditor {
         }
     }
 
-    private static void HandleKeys() {
+    private static void HandleKeys(Vector2 at) {
+        var shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
         if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)) {
             if (Input.GetKeyDown(KeyCode.Return)) {
                 LeaveEditor(false);
@@ -541,7 +544,7 @@ public static class PracticeEditor {
             if (Input.GetKeyDown(KeyCode.L) && boxShape == BoxShape.Polygon && CanConfirmLoop()) {
                 dragging = false;
                 points.Add([]);
-                if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) {
+                if (shift) {
                     points[^1].Subtract = true;
                 }
             }
@@ -569,6 +572,10 @@ public static class PracticeEditor {
                 DiscardDraft();
             }
 
+                if (mode == EditMode.Adjust && Input.GetKeyDown(KeyCode.F)) {
+                    FlipBox(at, shift);
+                }
+
                 HandleBoxTypeKeys();
             }
 
@@ -594,11 +601,12 @@ public static class PracticeEditor {
 
     private static void HandleBoxTypeKeys() {
         var typeKeys = new[] {
-            (KeyCode.Alpha1, BoxType.Item),
-            (KeyCode.Alpha2, BoxType.Solid),
-            (KeyCode.Alpha3, BoxType.Kill),
-            (KeyCode.Alpha4, BoxType.Unsafe),
-            (KeyCode.Alpha5, BoxType.Goal),
+            (KeyCode.Alpha1, BoxType.None),
+            (KeyCode.Alpha2, BoxType.Item),
+            (KeyCode.Alpha3, BoxType.Solid),
+            (KeyCode.Alpha4, BoxType.Kill),
+            (KeyCode.Alpha5, BoxType.Unsafe),
+            (KeyCode.Alpha6, BoxType.Goal),
         };
 
         foreach (var (key, type) in typeKeys) {
@@ -669,13 +677,16 @@ public static class PracticeEditor {
                     break;
                 case EditMode.Adjust:
                     GUILayout.Label("Move & Resize boxes by clicking & dragging them or their edges.");
+                    GUILayout.Label("While hovering over a box:");
+                    GUILayout.Label("(F) to flip it horizontally.");
+                    GUILayout.Label("(Shift+F) to flip it vertically.");
                     break;
                 case EditMode.Edit:
                     GUILayout.Label("Modify existing boxes by clicking on them.");
                     break;
                 case EditMode.Delete:
                     GUILayout.Label("Delete boxes by clicking on them.");
-                    GUILayout.Label("Pressing X while in Create or Adjust mode also deletes boxes.");
+                    GUILayout.Label("Pressing X while in any (other) mode also deletes boxes.");
                     break;
                 default:
                     Randomizer.log($"PracticeEditor.mode has invalid value {mode}");
@@ -687,7 +698,8 @@ public static class PracticeEditor {
             var helpLabel = boxShape switch {
                 BoxShape.Rectangle => "Click & Drag to draw a box.",
                 BoxShape.Convex => "The polygon will grow to include all points clicked on.",
-                BoxShape.Polygon => "Each loop produces a polygon connecting all points clicked on.\nThe final box is the union of all loops.",
+                BoxShape.Polygon => (EditingShape || boxType != BoxType.None ? null : "CANNOT have an item.\n")
+                    + "Each loop produces a polygon connecting all points clicked on.\nThe final box is the union of all loops.",
                 _ => throw new ArgumentOutOfRangeException(),
             };
             var prefix = EditingShape ? "Draw shape: " : null;
@@ -780,7 +792,7 @@ public static class PracticeEditor {
 
     private static void BoxCreateGui() {
         GUILayout.Label("Box Type");
-        BoxType[] boxTypes = [BoxType.Item, BoxType.Solid, BoxType.Kill, BoxType.Unsafe];
+        BoxType[] boxTypes = [BoxType.None, BoxType.Item, BoxType.Solid, BoxType.Kill, BoxType.Unsafe];
         if (!Seed) {
             boxTypes = [.. boxTypes, BoxType.Goal];
         }
@@ -796,7 +808,7 @@ public static class PracticeEditor {
 
     private static bool IsBoxShapeValid(BoxShape shape, out BoxShape[] availableShapes) {
         availableShapes = boxType switch {
-            BoxType.Solid => [BoxShape.Rectangle, BoxShape.Convex, BoxShape.Polygon],
+            BoxType.None or BoxType.Solid => [BoxShape.Rectangle, BoxShape.Convex, BoxShape.Polygon],
             BoxType.Item or BoxType.Kill => [BoxShape.Rectangle, BoxShape.Convex],
             BoxType.Unsafe or BoxType.Goal => [BoxShape.Rectangle],
             _ => throw new ArgumentOutOfRangeException(),
@@ -848,12 +860,7 @@ public static class PracticeEditor {
     private static void ConfirmPolygon() {
         SetDraftObject(RenderShape(false));
         if (mode == EditMode.Edit) {
-            CommitEdit(box => {
-                    var parts = box.Line.Split('|');
-                    parts[2] = MapShape(DraftObject!.SimplifiedShape, p => p);
-                    return RandomizerBox.Parse(string.Join("|", parts));
-                }
-            );
+            CommitShapeEdit(_ => MapShape(DraftObject!.SimplifiedShape, p => p));
             Conceal(null);
         } else {
             CommitDraftObject();
@@ -1090,6 +1097,7 @@ public static class PracticeEditor {
     }
 
     private static string BoxFlag(BoxType type) => type switch {
+        BoxType.None => "",
         BoxType.Item => "item",
         BoxType.Solid => "solid",
         BoxType.Kill => "kill",
@@ -1114,12 +1122,6 @@ public static class PracticeEditor {
 
     private static string RenderRect(Rect area) {
         return string.Format(CultureInfo.InvariantCulture, "{0:0.##},{1:0.##},{2:0.##},{3:0.##}", area.min.x, area.min.y, area.max.x, area.max.y);
-    }
-
-    private static RandomizerBox Moved(RandomizerBox box, Rect area) {
-        var fields = box.Line.Split('|');
-        fields[2] = TransformBox(box, area);
-        return RandomizerBox.Parse(string.Join("|", fields));
     }
 
     private static string TransformBox(RandomizerBox box, Rect newRect) {
@@ -1259,6 +1261,29 @@ public static class PracticeEditor {
         Conceal(grabBox.Line);
     }
 
+    private static void FlipBox(Vector2 at, bool vertical) {
+        if (!Hit(at, false, BoxesOf, out editTarget, out editIndex, out grabBox, out _)) {
+            return;
+        }
+
+        CommitShapeEdit(box => {
+                var center = box.Rect.center;
+                return MapShape(
+                    box.SimplifiedShape,
+                    p => {
+                        if (vertical) {
+                            p.y = 2 * center.y - p.y;
+                        } else {
+                            p.x = 2 * center.x - p.x;
+                        }
+
+                        return p;
+                    }
+                );
+            }
+        );
+    }
+
     // what a click would take: the whole box tinted, or the edges it would drag lit
     private static void Hover(Vector2 at, bool edges, bool rectangles) {
         var source = Seed ? (object)SeedBoxes.Current.Revision : PracticeController.Segment;
@@ -1380,8 +1405,17 @@ public static class PracticeEditor {
         Highlight.Hide();
         Conceal(null);
         if (area != grabFrom) {
-            CommitEdit(box => Moved(box, area));
+            CommitShapeEdit(box => TransformBox(box, area));
         }
+    }
+
+    private static void CommitShapeEdit(Func<RandomizerBox, string> transform) {
+        CommitEdit(box => {
+                var parts = box.Line.Split('|');
+                parts[2] = transform(box);
+                return RandomizerBox.Parse(string.Join("|", parts));
+            }
+        );
     }
 
     private static void CommitEdit(Func<RandomizerBox, RandomizerBox> transform) {

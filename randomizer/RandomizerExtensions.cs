@@ -37,5 +37,11 @@ namespace RandoExts {
             public static Vector2 operator *(Vector2 a, Vector2 b) =>
                 new(a.x * b.x, a.y * b.y);
         }
+
+        extension(Color32) {
+            public static bool operator ==(Color32 a, Color32 b) => a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+
+            public static bool operator !=(Color32 a, Color32 b) => !(a == b);
+        }
     }
 }
