@@ -340,6 +340,14 @@ public class RandomizerBox {
                 continue;
             }
 
+            if (loops && values[i].Equals("subtract", StringComparison.InvariantCultureIgnoreCase)) {
+                SimplifiedShape.Add("subtract");
+                Points.Add([]);
+                Points[^1].Subtract = true;
+                i += 1;
+                continue;
+            }
+
             if (i == values.Length - 1) {
                 Randomizer.log($"Missing y-coordinate for last point in loop in line {line}");
                 break;
@@ -492,7 +500,7 @@ public class RandomizerBox {
 
     public BoxShapeType ShapeType { get; private set; } = BoxShapeType.Rectangle;
 
-    public List<List<Vector2>>? Points { get; private set; }
+    public List<PointLoop>? Points { get; private set; }
 
     // objects are all either string or Vector2.
     // May not be simplified if the box was never (successfully) initialized.
@@ -560,6 +568,18 @@ public class RandomizerBox {
         Polygon,
         OrientedPolygon,
         PreviewPolygon, // ONLY for use in the practice editor. Do not use in seed files.
+    }
+
+    public class PointLoop : List<Vector2> {
+        public bool Subtract;
+
+        public PointLoop()
+        {
+        }
+
+        public PointLoop(IEnumerable<Vector2> collection) : base(collection)
+        {
+        }
     }
 }
 

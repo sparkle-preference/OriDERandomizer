@@ -128,7 +128,7 @@ public class RandomizerBoxPrefab : MonoBehaviour {
         }
     }
 
-    private void CreateMeshes(BoxShapeType shapeType, List<List<Vector2>> points, Vector2 offset, float z,
+    private void CreateMeshes(BoxShapeType shapeType, List<PointLoop> points, Vector2 offset, float z,
         out Mesh? visualMesh, out Mesh? colliderMesh, out List<object>? simplifiedShape) {
 
         if (points.Count == 0) {

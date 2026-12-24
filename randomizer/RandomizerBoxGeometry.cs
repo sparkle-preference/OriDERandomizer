@@ -19,16 +19,16 @@ public static class RandomizerBoxGeometry {
     }
 
     // null for a rectangle; a convex box's points become their hull
-    public static List<List<Vector2>>? Loops(RandomizerBox box) {
+    public static List<PointLoop>? Loops(RandomizerBox box) {
         if (box.Points == null) {
             return null;
         }
 
-        return !box.Convex ? box.Points : [QuickHull.Compute(box.Points[0])];
+        return !box.Convex ? box.Points : [new PointLoop(QuickHull.Compute(box.Points[0]))];
     }
 
     // null when the shape can't be triangulated
-    public static Shape? Compute(BoxShapeType shapeType, List<List<Vector2>> points, Vector2 offset) {
+    public static Shape? Compute(BoxShapeType shapeType, List<PointLoop> points, Vector2 offset) {
         var isPreview = shapeType == BoxShapeType.PreviewPolygon;
 
         Paths64 previewPaths = [];
@@ -43,7 +43,14 @@ public static class RandomizerBoxGeometry {
             } else if (shapeType == BoxShapeType.OrientedPolygon) {
                 outerPaths.Add(loopPath);
             } else {
-                outerPaths.AddRange(Clipper.Union([loopPath], FillRule.EvenOdd));
+                var loopUnion = Clipper.Union([loopPath], FillRule.EvenOdd);
+                if (loop.Subtract) {
+                    outerPaths = Clipper.Union(outerPaths, FillRule.NonZero);
+                    outerPaths = Clipper.Difference(outerPaths, loopUnion, FillRule.NonZero);
+                } else {
+                    outerPaths.AddRange(loopUnion);
+                }
+
                 if (isPreview && i == points.Count - 1) {
                     previewPaths.Add([loopPath[0]]);
                 }

@@ -57,7 +57,7 @@ public static class PracticeEditor {
 
     private static bool dragging;
 
-    private static List<List<Vector2>> points = [];
+    private static List<RandomizerBox.PointLoop> points = [];
 
     private static BoxType boxType;
 
@@ -522,6 +522,9 @@ public static class PracticeEditor {
             if (Input.GetKeyDown(KeyCode.L) && boxShape == BoxShape.Polygon && CanConfirmPolygon()) {
                 dragging = false;
                 points.Add([]);
+                if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) {
+                    points[^1].Subtract = true;
+                }
             }
 
             if (Input.GetKeyDown(KeyCode.C) && CanConfirmPolygon()) {
@@ -738,6 +741,12 @@ public static class PracticeEditor {
             if (boxShape == BoxShape.Polygon && GUILayout.Button("Add Loop (L)")) {
                 dragging = false;
                 points.Add([]);
+            }
+
+            if (boxShape == BoxShape.Polygon && GUILayout.Button("Subtract Loop (Shift+L)")) {
+                dragging = false;
+                points.Add([]);
+                points[^1].Subtract = true;
             }
 
             if (GUILayout.Button("Confirm (C)")) {
@@ -1009,7 +1018,7 @@ public static class PracticeEditor {
 
         for (var i = 0; i < points.Count; i++) {
             if (i > 0) {
-                sb.Append(",loop");
+                sb.Append(points[i].Subtract ? ",subtract" : ",loop");
             }
 
             foreach (var point in points[i]) {
