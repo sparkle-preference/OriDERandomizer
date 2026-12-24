@@ -129,6 +129,8 @@ public static class PracticeEditor {
     // the thinnest side a drawn box or a resize leaves
     private const float MinSide = 0.5f;
 
+    private static bool EditingShape => points.Count > 0;
+
     // the attempt freezes where it is and boxes are drawn over it
     public static void Begin() {
         if (!PracticeController.Active || PracticeController.File == null) {
@@ -294,9 +296,15 @@ public static class PracticeEditor {
             return;
         }
 
-        if (save && !Write()) {
-            Say("The segment could not be saved; see randomizer.log", 300);
-            return;
+        if (save) {
+            if (CanConfirmPolygon()) {
+                ConfirmPolygon();
+            }
+
+            if (!Write()) {
+                Say("The segment could not be saved; see randomizer.log", 300);
+                return;
+            }
         }
 
         if (Seed) {
@@ -501,11 +509,13 @@ public static class PracticeEditor {
                 LeaveEditor(false);
             }
 
-            if (Input.GetKeyDown(KeyCode.C)) {
-                CopyLines();
-            }
+            if (!EditingShape) {
+                if (Input.GetKeyDown(KeyCode.C)) {
+                    CopyLines();
+                }
 
-            HandleBoxShapeKeys();
+                HandleBoxShapeKeys();
+            }
         } else {
             if (Input.GetKeyDown(KeyCode.Return)) {
                 LeaveEditor(true);
@@ -514,7 +524,7 @@ public static class PracticeEditor {
             if (Input.GetKeyDown(KeyCode.Z)) {
                 if (CanUndoLastPoint()) {
                     UndoLastPoint();
-                } else {
+                } else if (!EditingShape) {
                     Undo();
                 }
             }
@@ -532,25 +542,27 @@ public static class PracticeEditor {
             }
 
             if (Input.GetKeyDown(KeyCode.X)) {
-                if (points.Count > 0) {
+                if (EditingShape) {
                     DiscardDraft();
-                } else {
+                } else if (!EditingShape) {
                     DeleteUnderCursor();
                 }
             }
 
-            if (Input.GetKeyDown(KeyCode.M)) {
-                mode = mode switch {
-                    EditMode.Create => EditMode.Adjust,
-                    EditMode.Adjust => EditMode.Create,
-                    EditMode.Delete => EditMode.Adjust,
-                    _ => throw new ArgumentOutOfRangeException(),
-                };
+            if (!EditingShape) {
+                if (Input.GetKeyDown(KeyCode.M)) {
+                    mode = mode switch {
+                        EditMode.Create => EditMode.Adjust,
+                        EditMode.Adjust => EditMode.Create,
+                        EditMode.Delete => EditMode.Adjust,
+                        _ => throw new ArgumentOutOfRangeException(),
+                    };
 
-                DiscardDraft();
+                    DiscardDraft();
+                }
+
+                HandleBoxTypeKeys();
             }
-
-            HandleBoxTypeKeys();
 
             HandlePan();
         }
@@ -638,94 +650,40 @@ public static class PracticeEditor {
             GUILayout.EndHorizontal();
         }
 
-        if (EnumButtonRow(ref mode, [EditMode.Create, EditMode.Adjust, EditMode.Delete])) {
-            DiscardDraft();
+        if (!EditingShape) {
+            if (EnumButtonRow(ref mode, [EditMode.Create, EditMode.Adjust, EditMode.Delete])) {
+                DiscardDraft();
+            }
+
+            switch (mode) {
+                case EditMode.Create:
+                    BoxCreateGui();
+                    break;
+                case EditMode.Adjust:
+                    GUILayout.Label("Move & Resize boxes by clicking & dragging them or their edges.");
+                    break;
+                case EditMode.Delete:
+                    GUILayout.Label("Delete boxes by clicking on them.");
+                    GUILayout.Label("Pressing X while in Create or Adjust mode also deletes boxes.");
+                    break;
+                default:
+                    Randomizer.log($"PracticeEditor.mode has invalid value {mode}");
+                    break;
+            }
         }
 
-        switch (mode) {
-            case EditMode.Create:
-                BoxCreateGui();
-                break;
-            case EditMode.Adjust:
-                GUILayout.Label("Move & Resize boxes by clicking & dragging them or their edges.");
-                break;
-            case EditMode.Delete:
-                GUILayout.Label("Delete boxes by clicking on them.");
-                GUILayout.Label("Pressing X while in Create or Adjust mode also deletes boxes.");
-                break;
-            default:
-                Randomizer.log($"PracticeEditor.mode has invalid value {mode}");
-                break;
+        if (mode == EditMode.Create) {
+            var helpLabel = boxShape switch {
+                BoxShape.Rectangle => "Click & Drag to draw a box.",
+                BoxShape.Convex => "The polygon will grow to include all points clicked on.",
+                BoxShape.Polygon => "Each loop produces a polygon connecting all points clicked on.\nThe final box is the union of all loops.",
+                _ => throw new ArgumentOutOfRangeException(),
+            };
+            var prefix = EditingShape ? "Draw shape: " : null;
+            GUILayout.Label(prefix + helpLabel);
         }
 
-        GUI.DragWindow();
-    }
-
-    private static void MenuRow() {
-        GUILayout.BeginHorizontal();
-        if (GUILayout.Button("Save")) {
-            DiscardDraft();
-            Save();
-        }
-
-        var buttonText = Seed ? "Save & Continue (Enter)" : "Save & Retry (Enter)";
-        if (GUILayout.Button(buttonText)) {
-            LeaveEditor(true);
-        }
-
-        if (GUILayout.Button("Reload")) {
-            DiscardDraft();
-            Reload();
-        }
-
-        buttonText = Seed ? "Reload & Continue (Ctrl+Enter)" : "Reload & Retry (Ctrl+Enter)";
-        if (GUILayout.Button(buttonText)) {
-            LeaveEditor(false);
-        }
-
-        GUILayout.EndHorizontal();
-        GUILayout.BeginHorizontal();
-        GUI.enabled = undoIndex >= 0;
-        if (GUILayout.Button("Undo (Z)")) {
-            Undo();
-        }
-
-        GUI.enabled = true;
-        if (GUILayout.Button("Copy Lines (Ctrl+C)")) {
-            CopyLines();
-        }
-
-        if (GUILayout.Button("Open in Browser")) {
-            PracticeServer.Open();
-        }
-
-        GUILayout.EndHorizontal();
-    }
-
-    private static void BoxCreateGui() {
-        GUILayout.Label("Box Type");
-        BoxType[] boxTypes = [BoxType.Item, BoxType.Solid, BoxType.Kill, BoxType.Unsafe];
-        if (!Seed) {
-            boxTypes = [.. boxTypes, BoxType.Goal];
-        }
-
-        EnumButtonRow(ref boxType, boxTypes);
-        FixBoxShapeType(out var availableShapes);
-
-        GUILayout.Label("Box Shape");
-        if (EnumButtonRow(ref boxShape, availableShapes)) {
-            DiscardDraft();
-        }
-
-        var helpLabel = boxShape switch {
-            BoxShape.Rectangle => "Click & Drag to draw a box.",
-            BoxShape.Convex => "The polygon will grow to include all points clicked on.",
-            BoxShape.Polygon => "Each loop produces a polygon connecting all points clicked on.\nThe final box is the union of all loops.",
-            _ => throw new ArgumentOutOfRangeException(),
-        };
-        GUILayout.Label(helpLabel);
-
-        if (boxShape != BoxShape.Rectangle) {
+        if (EditingShape) {
             GUILayout.BeginHorizontal();
             GUI.enabled = points.Count > 0;
             if (GUILayout.Button("Discard (X)")) {
@@ -757,7 +715,70 @@ public static class PracticeEditor {
             if (!GUI.enabled) {
                 GUILayout.Label("Box must contain at least 3 points.");
             }
+
             GUI.enabled = true;
+        }
+
+        GUI.DragWindow();
+    }
+
+    private static void MenuRow() {
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button("Save")) {
+            DiscardDraft();
+            Save();
+        }
+
+        var buttonText = Seed ? "Save & Continue (Enter)" : "Save & Retry (Enter)";
+        if (GUILayout.Button(buttonText)) {
+            LeaveEditor(true);
+        }
+
+        if (GUILayout.Button("Reload")) {
+            DiscardDraft();
+            Reload();
+        }
+
+        buttonText = Seed ? "Reload & Continue (Ctrl+Enter)" : "Reload & Retry (Ctrl+Enter)";
+        if (GUILayout.Button(buttonText)) {
+            LeaveEditor(false);
+        }
+
+        GUILayout.EndHorizontal();
+
+        if (!EditingShape) {
+            GUILayout.BeginHorizontal();
+            GUI.enabled = undoIndex >= 0;
+            if (GUILayout.Button("Undo (Z)")) {
+                Undo();
+            }
+
+            GUI.enabled = true;
+            if (GUILayout.Button("Copy Lines (Ctrl+C)")) {
+                CopyLines();
+            }
+
+            if (GUILayout.Button("Open in Browser")) {
+                PracticeServer.Open();
+            }
+
+            GUILayout.EndHorizontal();
+        }
+    }
+
+    private static void BoxCreateGui() {
+        GUILayout.Label("Box Type");
+        BoxType[] boxTypes = [BoxType.Item, BoxType.Solid, BoxType.Kill, BoxType.Unsafe];
+        if (!Seed) {
+            boxTypes = [.. boxTypes, BoxType.Goal];
+        }
+
+        EnumButtonRow(ref boxType, boxTypes);
+        FixBoxShapeType(out var availableShapes);
+
+        GUILayout.Label("Box Shape");
+        if (EnumButtonRow(ref boxShape, availableShapes)) {
+            DiscardDraft();
         }
     }
 
