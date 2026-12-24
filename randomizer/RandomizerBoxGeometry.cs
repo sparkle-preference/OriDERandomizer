@@ -31,33 +31,8 @@ public static class RandomizerBoxGeometry {
     public static Shape? Compute(BoxShapeType shapeType, List<PointLoop> points, Vector2 offset) {
         var isPreview = shapeType == BoxShapeType.PreviewPolygon;
 
-        Paths64 previewPaths = [];
-        Paths64 outerPaths = [];
-        for (var i = 0; i < points.Count; i++) {
-            var loop = points[i];
-            Path64 loopPath = [.. loop.Select(p => new Point64((p.x - offset.x) * Scale, (p.y - offset.y) * Scale))];
-            if (loopPath.Count < 3) {
-                if (isPreview && loopPath.Count > 0) {
-                    previewPaths.Add(loopPath);
-                }
-            } else if (shapeType == BoxShapeType.OrientedPolygon) {
-                outerPaths.Add(loopPath);
-            } else {
-                var loopUnion = Clipper.Union([loopPath], FillRule.EvenOdd);
-                if (loop.Subtract) {
-                    outerPaths = Clipper.Union(outerPaths, FillRule.NonZero);
-                    outerPaths = Clipper.Difference(outerPaths, loopUnion, FillRule.NonZero);
-                } else {
-                    outerPaths.AddRange(loopUnion);
-                }
+        ProcessShape(shapeType, points, offset, out var outerPaths, out var previewPaths);
 
-                if (isPreview && i == points.Count - 1) {
-                    previewPaths.Add([loopPath[0]]);
-                }
-            }
-        }
-
-        outerPaths = Clipper.Union(outerPaths, FillRule.NonZero);
         var innerPaths = Clipper.InflatePaths(outerPaths, -RandomizerBoxPrefab.EdgeWidth * Scale, JoinType.Miter, EndType.Polygon);
         var edge = Clipper.Difference(outerPaths, innerPaths, FillRule.Positive);
 
@@ -85,6 +60,38 @@ public static class RandomizerBoxGeometry {
             EdgeTriangles = edgeTriangulation,
             FillTriangles = innerTriangulation,
         };
+    }
+
+    public static void ProcessShape(BoxShapeType shapeType, List<PointLoop> points, Vector2 offset, out Paths64 outerPaths, out Paths64 previewPaths) {
+        var isPreview = shapeType == BoxShapeType.PreviewPolygon;
+
+        previewPaths = [];
+        outerPaths = [];
+        for (var i = 0; i < points.Count; i++) {
+            var loop = points[i];
+            Path64 loopPath = [.. loop.Select(p => new Point64((p.x - offset.x) * Scale, (p.y - offset.y) * Scale))];
+            if (loopPath.Count < 3) {
+                if (isPreview && loopPath.Count > 0) {
+                    previewPaths.Add(loopPath);
+                }
+            } else if (shapeType == BoxShapeType.OrientedPolygon) {
+                outerPaths.Add(loopPath);
+            } else {
+                var loopUnion = Clipper.Union([loopPath], FillRule.EvenOdd);
+                if (loop.Subtract) {
+                    outerPaths = Clipper.Union(outerPaths, FillRule.NonZero);
+                    outerPaths = Clipper.Difference(outerPaths, loopUnion, FillRule.NonZero);
+                } else {
+                    outerPaths.AddRange(loopUnion);
+                }
+
+                if (isPreview && i == points.Count - 1) {
+                    previewPaths.Add([loopPath[0]]);
+                }
+            }
+        }
+
+        outerPaths = Clipper.Union(outerPaths, FillRule.NonZero);
     }
 
     public static void VisualVertices(Shape shape, float z,

@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Clipper2Lib;
 using Game;
 using JetBrains.Annotations;
 using RandoExts;
@@ -14,7 +15,8 @@ using UnityEngine;
 // container's placements.bfr or, outside practice, the loaded seed. Create snapshots a save into a new container.
 public static class PracticeEditor {
     private enum EditMode {
-        [Description("Create Box (M)")] Create,
+        [Description("Create Box (M/E)")] Create,
+        [Description("Edit Boxes (E)")] Edit,
         [Description("Adjust Boxes (M)")] Adjust,
         [Description("Delete Boxes")] Delete,
     }
@@ -65,9 +67,9 @@ public static class PracticeEditor {
     private static bool toVariant = true;
 
     // an adjust drag's box: its list, index and rect when grabbed, and the edges that move
-    private static string grabTarget;
+    private static string editTarget;
 
-    private static int grabIndex = -1;
+    private static int editIndex = -1;
 
     private static RandomizerBox grabBox;
 
@@ -209,7 +211,7 @@ public static class PracticeEditor {
         Active = true;
         showWindow = true;
         DiscardDraft();
-        grabIndex = -1;
+        editIndex = -1;
         undoIndex = -1;
         leaveArmed = false;
         hoverLists = null;
@@ -441,10 +443,15 @@ public static class PracticeEditor {
                     dragFrom = at;
                     dragging = true;
                     break;
+                case EditMode.Edit when editIndex < 0:
+                    EditBox(at);
+                    break;
                 case EditMode.Create:
+                case EditMode.Edit:
                     if (points.Count == 0) {
                         points.Add([]);
                     }
+
                     points[^1].Add(at);
                     dragging = true;
                     break;
@@ -454,15 +461,17 @@ public static class PracticeEditor {
             }
         }
 
-        if (grabIndex >= 0) {
+        if (mode == EditMode.Adjust && editIndex >= 0) {
             Adjust(at);
             return;
         }
 
         if (mode == EditMode.Adjust && !overGui) {
-            Hover(at, true);
+            Hover(at, true, true);
         } else if (mode == EditMode.Delete && !overGui) {
-            Hover(at, false);
+            Hover(at, false, true);
+        } else if (mode == EditMode.Edit && !overGui && editIndex < 0) {
+            Hover(at, false, false);
         } else {
             lit = null;
         }
@@ -529,7 +538,7 @@ public static class PracticeEditor {
                 }
             }
 
-            if (Input.GetKeyDown(KeyCode.L) && boxShape == BoxShape.Polygon && CanConfirmPolygon()) {
+            if (Input.GetKeyDown(KeyCode.L) && boxShape == BoxShape.Polygon && CanConfirmLoop()) {
                 dragging = false;
                 points.Add([]);
                 if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) {
@@ -542,7 +551,7 @@ public static class PracticeEditor {
             }
 
             if (Input.GetKeyDown(KeyCode.X)) {
-                if (EditingShape) {
+                if (EditingShape || editIndex >= 0) {
                     DiscardDraft();
                 } else if (!EditingShape) {
                     DeleteUnderCursor();
@@ -550,16 +559,15 @@ public static class PracticeEditor {
             }
 
             if (!EditingShape) {
-                if (Input.GetKeyDown(KeyCode.M)) {
-                    mode = mode switch {
-                        EditMode.Create => EditMode.Adjust,
-                        EditMode.Adjust => EditMode.Create,
-                        EditMode.Delete => EditMode.Adjust,
-                        _ => throw new ArgumentOutOfRangeException(),
-                    };
+            if (Input.GetKeyDown(KeyCode.M)) {
+                mode = mode == EditMode.Adjust ? EditMode.Create : EditMode.Adjust;
+                DiscardDraft();
+            }
 
-                    DiscardDraft();
-                }
+            if (Input.GetKeyDown(KeyCode.E)) {
+                mode = mode == EditMode.Edit ? EditMode.Create : EditMode.Edit;
+                DiscardDraft();
+            }
 
                 HandleBoxTypeKeys();
             }
@@ -651,7 +659,7 @@ public static class PracticeEditor {
         }
 
         if (!EditingShape) {
-            if (EnumButtonRow(ref mode, [EditMode.Create, EditMode.Adjust, EditMode.Delete])) {
+            if (EnumButtonRow(ref mode, [EditMode.Create, EditMode.Adjust, EditMode.Edit, EditMode.Delete])) {
                 DiscardDraft();
             }
 
@@ -661,6 +669,9 @@ public static class PracticeEditor {
                     break;
                 case EditMode.Adjust:
                     GUILayout.Label("Move & Resize boxes by clicking & dragging them or their edges.");
+                    break;
+                case EditMode.Edit:
+                    GUILayout.Label("Modify existing boxes by clicking on them.");
                     break;
                 case EditMode.Delete:
                     GUILayout.Label("Delete boxes by clicking on them.");
@@ -672,7 +683,7 @@ public static class PracticeEditor {
             }
         }
 
-        if (mode == EditMode.Create) {
+        if (mode == EditMode.Create || mode == EditMode.Edit && editIndex >= 0) {
             var helpLabel = boxShape switch {
                 BoxShape.Rectangle => "Click & Drag to draw a box.",
                 BoxShape.Convex => "The polygon will grow to include all points clicked on.",
@@ -695,7 +706,7 @@ public static class PracticeEditor {
                 UndoLastPoint();
             }
 
-            GUI.enabled = CanConfirmPolygon();
+            GUI.enabled = CanConfirmLoop();
             if (boxShape == BoxShape.Polygon && GUILayout.Button("Add Loop (L)")) {
                 dragging = false;
                 points.Add([]);
@@ -707,6 +718,7 @@ public static class PracticeEditor {
                 points[^1].Subtract = true;
             }
 
+            GUI.enabled = CanConfirmPolygon();
             if (GUILayout.Button("Confirm (C)")) {
                 ConfirmPolygon();
             }
@@ -816,12 +828,37 @@ public static class PracticeEditor {
     }
 
     private static bool CanConfirmPolygon() {
+        if (!CanConfirmLoop()) {
+            return false;
+        }
+
+        if (boxShape != BoxShape.Polygon) {
+            return true;
+        }
+
+        // Subtraction can cause an empty shape, even with multiple `points`
+        RandomizerBoxGeometry.ProcessShape(RandomizerBox.BoxShapeType.Polygon, points, Vector2.zero, out var outerPaths, out _);
+        return outerPaths.Count > 0;
+    }
+
+    private static bool CanConfirmLoop() {
         return points.Count > 0 && points[^1].Count >= 3;
     }
 
     private static void ConfirmPolygon() {
         SetDraftObject(RenderShape(false));
-        CommitDraftObject();
+        if (mode == EditMode.Edit) {
+            CommitEdit(box => {
+                    var parts = box.Line.Split('|');
+                    parts[2] = MapShape(DraftObject!.SimplifiedShape, p => p);
+                    return RandomizerBox.Parse(string.Join("|", parts));
+                }
+            );
+            Conceal(null);
+        } else {
+            CommitDraftObject();
+        }
+
         points.Clear();
     }
 
@@ -1005,6 +1042,7 @@ public static class PracticeEditor {
         dragging = false;
         points.Clear();
         ClearDraftObject();
+        DropGrab();
     }
 
     private static string RenderPoint(Vector2 point) =>
@@ -1013,15 +1051,15 @@ public static class PracticeEditor {
     [CanBeNull]
     private static string RenderShape(bool allowPreview) {
         if (boxShape == BoxShape.Rectangle) {
-                Randomizer.LogError("RenderShape() may not be called for a rectangle");
-                return null;
+            Randomizer.LogError("RenderShape() may not be called for a rectangle");
+            return null;
         }
 
         if (points.Count == 0) {
             return null;
         }
 
-        var sb = new  StringBuilder();
+        var sb = new StringBuilder();
         switch (boxShape) {
             case BoxShape.Polygon when allowPreview:
             case BoxShape.Convex when allowPreview && points[^1].Count < 3:
@@ -1051,8 +1089,7 @@ public static class PracticeEditor {
         return sb.ToString();
     }
 
-    private static string BoxFlag(BoxType type) => type switch
-    {
+    private static string BoxFlag(BoxType type) => type switch {
         BoxType.Item => "item",
         BoxType.Solid => "solid",
         BoxType.Kill => "kill",
@@ -1115,11 +1152,15 @@ public static class PracticeEditor {
     private static float Least() => RandomizerBoxPrefab.EdgeWidth / 3f;
 
     // the topmost box under the cursor, by an edge or corner when the cursor is near one (edges), else whole
-    private static bool Hit(Vector2 at, Func<string, List<RandomizerBox>> read, out string target, out int index, out RandomizerBox box, out int edges) {
+    private static bool Hit(Vector2 at, bool rectangles, Func<string, List<RandomizerBox>> read, out string target, out int index, out RandomizerBox box, out int edges) {
         float reach = Reach(), least = Least();
         foreach (var each in Targets) {
             var boxes = read(each);
             for (var i = boxes.Count - 1; i >= 0; i--) {
+                if (!rectangles && boxes[i].ShapeType == RandomizerBox.BoxShapeType.Rectangle) {
+                    continue;
+                }
+
                 var r = boxes[i].Rect;
                 var x = Grip(at.x, r.xMin, r.xMax, reach, least, Left, Right);
                 var y = Grip(at.y, r.yMin, r.yMax, reach, least, Bottom, Top);
@@ -1164,14 +1205,62 @@ public static class PracticeEditor {
     }
 
     private static void Grab(Vector2 at) {
-        if (Hit(at, BoxesOf, out grabTarget, out grabIndex, out grabBox, out grabEdges)) {
+        if (Hit(at, true, BoxesOf, out editTarget, out editIndex, out grabBox, out grabEdges)) {
             grabFrom = grabBox.Rect;
             dragFrom = at;
         }
     }
 
+    private static void EditBox(Vector2 at) {
+        if (!Hit(at, false, BoxesOf, out editTarget, out editIndex, out grabBox, out _)) {
+            return;
+        }
+
+        if (grabBox.ShapeType == RandomizerBox.BoxShapeType.Rectangle) {
+            return;
+        }
+
+        boxShape = grabBox.ShapeType == RandomizerBox.BoxShapeType.ConvexHull ? BoxShape.Convex : BoxShape.Polygon;
+        points.Clear();
+        foreach (var part in grabBox.SimplifiedShape) {
+            switch (part) {
+                case string str:
+                    points.Add([]);
+
+                    switch (str) {
+                        case "loop":
+                        case "orientedLoop":
+                        case "previewLoop":
+                            break;
+                        case "subtract":
+                            points[^1].Subtract = true;
+                            break;
+                        default:
+                            Randomizer.LogError($"PracticeEditor.EditBox encountered an unknown string as part: '{str}'");
+                            break;
+                    }
+
+                    break;
+                case Vector2 point:
+                    points[^1].Add(point);
+                    break;
+                default:
+                    Randomizer.LogError($"PracticeEditor.EditBox encountered a part of unknown type {part?.GetType().Name}");
+                    break;
+            }
+        }
+
+        if (grabBox.ShapeType == RandomizerBox.BoxShapeType.OrientedPolygon) {
+            foreach (var loop in points) {
+                loop.Subtract = !Clipper.IsPositive([.. loop.Select(p => new PointD(p.x, p.y))]);
+            }
+        }
+
+        Conceal(grabBox.Line);
+    }
+
     // what a click would take: the whole box tinted, or the edges it would drag lit
-    private static void Hover(Vector2 at, bool edges) {
+    private static void Hover(Vector2 at, bool edges, bool rectangles) {
         var source = Seed ? (object)SeedBoxes.Current.Revision : PracticeController.Segment;
         var fresh = hoverLists == null || !Equals(source, hoverSource);
         if (fresh) {
@@ -1185,7 +1274,7 @@ public static class PracticeEditor {
         // fresh lists re-hit where the cursor is; no NaN sentinel for that, as Unity's != is false against NaN
         if (fresh || at != hoverAt) {
             hoverAt = at;
-            Hit(at, target => hoverLists[target], out _, out _, out hoverBox, out hoverEdges);
+            Hit(at, rectangles, target => hoverLists[target], out _, out _, out hoverBox, out hoverEdges);
         }
 
         Glow(hoverBox, edges ? hoverEdges : 0);
@@ -1230,11 +1319,11 @@ public static class PracticeEditor {
 
     // an adjust drag dropped before its release: the box it hid comes back
     private static void DropGrab() {
-        if (grabIndex >= 0) {
+        if (editIndex >= 0) {
             Conceal(null);
         }
 
-        grabIndex = -1;
+        editIndex = -1;
     }
 
     // the live boxes drawn from this line hide while a resize draws it; null brings every box back
@@ -1290,17 +1379,22 @@ public static class PracticeEditor {
         ClearDraftObject();
         Highlight.Hide();
         Conceal(null);
+        if (area != grabFrom) {
+            CommitEdit(box => Moved(box, area));
+        }
+    }
 
-        var target = grabTarget;
-        var index = grabIndex;
-        grabIndex = -1;
+    private static void CommitEdit(Func<RandomizerBox, RandomizerBox> transform) {
+        var target = editTarget;
+        var index = editIndex;
+        editIndex = -1;
         var boxes = BoxesOf(target);
-        if (index >= boxes.Count || area == grabFrom) {
+        if (index >= boxes.Count) {
             return;
         }
 
         var old = boxes[index];
-        boxes[index] = Moved(old, area);
+        boxes[index] = transform(old);
         Put(target, boxes);
         Remember(target, index, old);
     }
@@ -1468,7 +1562,7 @@ public static class PracticeEditor {
         string target;
         int index;
         RandomizerBox old;
-        if (!Hit(World(Core.Input.CursorPosition), BoxesOf, out target, out index, out old, out _)) {
+        if (!Hit(World(Core.Input.CursorPosition), true, BoxesOf, out target, out index, out old, out _)) {
             return;
         }
 
