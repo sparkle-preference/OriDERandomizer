@@ -886,8 +886,8 @@ public static class PracticeServer {
         }
 
         file.Save();
-        PracticeEditor.ForgetUndo();
         PracticeController.Reparse();
+        PracticeEditor.ForgetUndoIfRequired();
         Randomizer.log("practice: segment saved from the editor page");
         var reply = JsonValue.NewObject();
         reply.Set("ok", JsonValue.Of(true));
@@ -1095,8 +1095,8 @@ public static class PracticeServer {
 
         file.SetPlacementLines(variant, lines);
         file.Save();
-        PracticeEditor.ForgetUndo();
         PracticeController.Reparse();
+        PracticeEditor.ForgetUndoIfRequired();
         Randomizer.log("practice: " + lines.Count + " placement lines replaced from the editor page, " + skipped.Count + " skipped");
         var reply = JsonValue.NewObject();
         reply.Set("ok", JsonValue.Of(true));

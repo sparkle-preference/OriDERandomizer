@@ -10,6 +10,7 @@ using Game;
 using JetBrains.Annotations;
 using RandoExts;
 using UnityEngine;
+using HashCode = System.HashCode;
 
 // The in-game box editor: boxes drawn with the mouse over the frozen world, kept as BX lines in a practice
 // container's placements.bfr or, outside practice, the loaded seed. Create snapshots a save into a new container.
@@ -34,6 +35,95 @@ public static class PracticeEditor {
         [Description("Kill (4)")] Kill,
         [Description("Unsafe (5)")] Unsafe,
         [Description("Goal (6)")] Goal,
+    }
+
+    private class UndoState {
+        // all items in `_stack` up to and including `_index` have been (re)done
+        private int _index = -1;
+
+        private int _initialHash;
+
+        private readonly List<UndoItem> _stack = new();
+
+        public bool CanUndo => _index >= 0;
+
+        public bool CanRedo => _index < _stack.Count - 1;
+
+        public void SetToHash(int hash) {
+            if (hash == _initialHash) {
+                Randomizer.log("hash is initial, resetting to that");
+                _index = -1;
+            }
+            else if (_stack.FindIndex(item => item.BoxesHash == hash) is var idx and >= 0) {
+                Randomizer.log($"hash found at index {idx} of {_stack.Count - 1}, resetting to that (previously {_index})");
+                _index = idx;
+            } else {
+                Randomizer.log("has not found, resetting entirely");
+                _index = -1;
+                _initialHash = hash;
+                _stack.Clear();
+            }
+        }
+
+        public void Push(UndoItem item) {
+            _index++;
+            _stack.RemoveRange(_index, _stack.Count - _index);
+            _stack.Add(item);
+        }
+
+        public bool Undo([CanBeNull] out string target, out int boxIndex, [CanBeNull] out string boxLine) {
+            if (!CanUndo()) {
+                target = null;
+                boxIndex = 0;
+                boxLine = null;
+                return false;
+            }
+
+            var item = _stack[_index];
+            target = item.Target;
+            boxIndex = item.Index;
+            boxLine = item.UndoLine;
+            _index--;
+            return true;
+        }
+
+        public bool Redo([CanBeNull] out string target, out int boxIndex, [CanBeNull] out string boxLine) {
+            if (!CanRedo()) {
+                target = null;
+                boxIndex = 0;
+                boxLine = null;
+                return false;
+            }
+
+            _index++;
+            var item = _stack[_index];
+            target = item.Target;
+            boxIndex = item.Index;
+            boxLine = item.RedoLine;
+            return true;
+        }
+    }
+
+    private class UndoItem {
+        public readonly int BoxesHash;
+
+        [CanBeNull] public readonly string Target;
+
+        public readonly int Index;
+
+        // null == new box
+        [CanBeNull] public readonly string UndoLine;
+
+        // null == deleted box
+        [CanBeNull] public readonly string RedoLine;
+
+        public UndoItem(int boxesHash, [CanBeNull] string target, int index, [CanBeNull] string undoLine, [CanBeNull] string redoLine) {
+            Target = target;
+            Index = index;
+            UndoLine = undoLine;
+            RedoLine = redoLine;
+            BoxesHash = boxesHash;
+        }
     }
 
     public static bool Active;
@@ -112,12 +202,7 @@ public static class PracticeEditor {
 
     private const int Left = 1, Right = 2, Bottom = 4, Top = 8;
 
-    // what Undo takes back: a box's list and index, and the box it replaced (null: it was added)
-    private static string undoTarget;
-
-    private static int undoIndex = -1;
-
-    private static RandomizerBox undoOld;
+    private static UndoState undoState = new();
 
     // whether right click has moved Ori since the seed editor opened
     private static bool seedMoved;
@@ -133,6 +218,10 @@ public static class PracticeEditor {
     private const float MinSide = 0.5f;
 
     private static bool EditingShape => points.Count > 0;
+
+    private static bool CanUndo() => undoState.CanUndo;
+
+    private static bool CanRedo() => undoState.CanRedo;
 
     // the attempt freezes where it is and boxes are drawn over it
     public static void Begin() {
@@ -213,7 +302,7 @@ public static class PracticeEditor {
         showWindow = true;
         DiscardDraft();
         editIndex = -1;
-        undoIndex = -1;
+        ForgetUndoIfRequired();
         leaveArmed = false;
         hoverLists = null;
         RandomizerBoxes.ShowLines(true);
@@ -375,7 +464,7 @@ public static class PracticeEditor {
                 PracticeController.Reparse();
             }
 
-            undoIndex = -1;
+            ForgetUndoIfRequired();
             leaveArmed = false;
             Say(Seed ? "Boxes reloaded from the seed file" : "Segment reloaded from disk", 180);
             return true;
@@ -537,7 +626,11 @@ public static class PracticeEditor {
                 if (CanUndoLastPoint()) {
                     UndoLastPoint();
                 } else if (!EditingShape) {
-                    Undo();
+                    if (shift) {
+                        Redo();
+                    } else {
+                        Undo();
+                    }
                 }
             }
 
@@ -772,9 +865,14 @@ public static class PracticeEditor {
 
         if (!EditingShape) {
             GUILayout.BeginHorizontal();
-            GUI.enabled = undoIndex >= 0;
+            GUI.enabled = CanUndo();
             if (GUILayout.Button("Undo (Z)")) {
                 Undo();
+            }
+
+            GUI.enabled = CanRedo();
+            if (GUILayout.Button("Redo (Shift+Z)")) {
+                Redo();
             }
 
             GUI.enabled = true;
@@ -1042,7 +1140,7 @@ public static class PracticeEditor {
 
         boxes.Add(box);
         Put(target, boxes);
-        Remember(target, boxes.Count - 1, null);
+        Remember(target, boxes.Count - 1, null, box.Line);
     }
 
     private static void DiscardDraft() {
@@ -1427,10 +1525,11 @@ public static class PracticeEditor {
             return;
         }
 
-        var old = boxes[index];
-        boxes[index] = transform(old);
+        var oldBox = boxes[index];
+        var newBox = transform(oldBox);
+        boxes[index] = newBox;
         Put(target, boxes);
-        Remember(target, index, old);
+        Remember(target, index, oldBox.Line, newBox.Line);
     }
 
     // Drawn over the boxes on a mesh of its own: a fill, and white strips along the chosen edges.
@@ -1557,37 +1656,72 @@ public static class PracticeEditor {
         }
     }
 
-    private static void Remember(string target, int index, RandomizerBox old) {
-        undoTarget = target;
-        undoIndex = index;
-        undoOld = old;
+    private static void Remember([CanBeNull] string target, int index, [CanBeNull] string oldLine, [CanBeNull] string newLine) {
+        undoState.Push(new UndoItem(ComputeAllBoxesHash(), target, index, oldLine, newLine));
     }
 
-    // the page rewrote the boxes, so the index an undo kept may now be another box
-    public static void ForgetUndo() {
-        undoIndex = -1;
+    private static int ComputeAllBoxesHash() {
+        var hash = 0;
+
+        void Hash(object o) {
+            hash = HashCode.Combine(hash, o);
+        }
+
+        Hash(Seed);
+        var allTargets = Seed ? [] : PracticeController.File.Variants;
+        allTargets.Add(null);
+
+        foreach (var target in allTargets) {
+            Hash(target);
+            foreach (var box in BoxesOf(target)) {
+                Hash(box.Line);
+            }
+        }
+
+        Randomizer.log($"Computed hash {hash}");
+        return hash;
+    }
+
+    public static void ForgetUndoIfRequired() {
+        undoState.SetToHash(ComputeAllBoxesHash());
     }
 
     // an added box goes; a moved or deleted one comes back as it was
     private static void Undo() {
-        if (undoIndex < 0) {
+        if (!undoState.Undo(out var target, out var index, out var line)) {
             return;
         }
 
-        var boxes = BoxesOf(undoTarget);
-        if (undoOld == null) {
-            if (undoIndex != boxes.Count - 1) {
-                undoIndex = -1;
+        var boxes = BoxesOf(target);
+        if (line == null) {
+            if (index != boxes.Count - 1) {
                 return;
             }
 
-            boxes.RemoveAt(undoIndex);
-        } else if (undoIndex < boxes.Count) {
-            boxes[undoIndex] = undoOld;
+            boxes.RemoveAt(index);
+        } else if (index < boxes.Count) {
+            boxes[index] = RandomizerBox.Parse(line);
         }
 
-        Put(undoTarget, boxes);
-        undoIndex = -1;
+        Put(target, boxes);
+    }
+
+    private static void Redo() {
+        if (!undoState.Redo(out var target, out var index, out var line)) {
+            return;
+        }
+
+        var boxes = BoxesOf(target);
+        if (line == null) {
+            boxes[index] = Buried();
+        }
+        else if (index < boxes.Count) {
+            boxes[index] = RandomizerBox.Parse(line);
+        } else {
+            boxes.Add(RandomizerBox.Parse(line));
+        }
+
+        Put(target, boxes);
     }
 
     // the variant's boxes first, then the shared ones, the goal among them
@@ -1603,7 +1737,7 @@ public static class PracticeEditor {
         var boxes = BoxesOf(target);
         boxes[index] = Buried();
         Put(target, boxes);
-        Remember(target, index, old);
+        Remember(target, index, old.Line, null);
     }
 
     // a deleted box keeps a line, so the boxes after it keep their numbers
