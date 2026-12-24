@@ -476,5 +476,6 @@ public class BfrpFile {
         store.Write(Path);
         var folder = store as FolderStore;
         Edited |= folder != null && folder.Wrote.Exists(Exported);
+        PracticeEditor.ForgetUndoIfRequired();
     }
 }

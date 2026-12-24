@@ -877,6 +877,8 @@ public static class RandomizerBoxes {
                 + " can be taken once or switched off, the rest are always on"
             );
         }
+
+        PracticeEditor.ForgetUndoIfRequired();
     }
 
     public static void SeedLoaded() {
