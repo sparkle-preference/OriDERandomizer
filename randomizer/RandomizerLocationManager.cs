@@ -80,7 +80,7 @@ public class RandomizerLocationManager {
 
         var entrance = Randomizer.Entrance;
         var shards = Randomizer.Shards;
-        var shut = ShutPaths;
+        var shut = ShutPaths ?? new HashSet<int>();
         if (s_logicLastUpdated == DateTime.MinValue || File.GetLastWriteTime("areas.ori") > s_logicLastUpdated || !paths.SetEquals(s_lastLogicPaths)
                 || entrance != s_lastLogicEntrance || shards != s_lastLogicShards || !shut.SetEquals(s_lastLogicShut)) {
             Areas = OriParse.Parse("areas.ori", paths, entrance ? RandomizerEntrances.Names : null, shards, shut);
@@ -117,8 +117,8 @@ public class RandomizerLocationManager {
             }
         }
 
-        // the generator walks an EnemyRando seed without lure paths: their enemies may be gone
-        if (paths != null && Array.Exists(flags, f => f.ToLower() == "enemyrando")) {
+        // without an //EnemyShut= line nothing says which lure paths still have their enemy
+        if (paths != null && ShutPaths == null && Array.Exists(flags, f => f.ToLower() == "enemyrando")) {
             paths.RemoveWhere(p => p.EndsWith("-lure"));
         }
 
@@ -492,8 +492,9 @@ public class RandomizerLocationManager {
 
     private static HashSet<int> s_lastLogicShut;
 
-    // the paths this seed's enemies shut, from its //EnemyShut= line; empty without one, so every path counts
-    public static HashSet<int> ShutPaths = new HashSet<int>();
+    // the paths this seed's enemies shut, from its //EnemyShut= line; null without one
+    [CanBeNull]
+    public static HashSet<int> ShutPaths;
 
     private static Dictionary<string, string> stupidBullshit = new Dictionary<string, string> {
         { "-159,-114,force", "SpiritTreeRefined" },

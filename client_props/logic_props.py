@@ -183,11 +183,6 @@ def splits_a_line(paths):
     return any((hardest in held) != (needs <= held) for needs, hardest in line_sets())
 
 
-def enemy_rando_paths(paths):
-    """The path sets the generator and the tracker walk under EnemyRando."""
-    return [p for p in paths if not p.endswith("-lure")]
-
-
 class Reach(unittest.TestCase):
     @settings(max_examples=examples(150))
     @given(preset_worlds())
@@ -241,8 +236,8 @@ TAGGED = get_areas()
 
 
 def shut_body(rolls, floors):
-    """What the server writes after //EnemyShut= for these rolls; empty when they shut nothing."""
-    return (enemytags.EnemyLogic(rolls, TAGGED, floors).shut_line() or enemytags.SHUT_PREFIX)[len(enemytags.SHUT_PREFIX):]
+    """What the server writes after //EnemyShut= for these rolls."""
+    return enemytags.EnemyLogic(rolls, TAGGED, floors).shut_line()[len(enemytags.SHUT_PREFIX):]
 
 
 @st.composite
@@ -254,24 +249,13 @@ def enemy_rolls(draw, paths):
     return enemyroll.roll(seed, 1, opts), floors
 
 
-def lureless():
-    """areas.ori with every Lure line in a path set no preset holds: the tracker files a line under its hardest set alone,
-    so it would count some without their lure set."""
-    path = os.path.join(WORK, "areas_lureless.ori")
-    with open(path, "wb") as f:
-        f.write("\n".join(raw.replace(tokens[0], "insane", 1) if tokens and "Lure" in tokens else raw
-                          for raw, tokens in ((raw, path_tokens(raw)) for raw in areas_lines())).encode("utf-8"))
-    return get_areas(path)
-
-
 class EnemyShut(unittest.TestCase):
     """A seed's //EnemyShut= line gives the game's map the tracker's logic, less the purple door kill rules."""
 
     @classmethod
     def setUpClass(cls):
         for patch in (mock.patch.object(enemyroll, "arena_threats", return_value={}), mock.patch.object(Map, "enemy_edges", {}),
-                      mock.patch.object(Map, "areas", {}), mock.patch.object(Map, "meta", None),
-                      mock.patch("reachable.get_areas", return_value=lureless())):
+                      mock.patch.object(Map, "areas", {}), mock.patch.object(Map, "meta", None)):
             patch.start()
             cls.addClassCleanup(patch.stop)
 
@@ -279,7 +263,7 @@ class EnemyShut(unittest.TestCase):
     @given(st.data())
     def test_a_rolled_seed_reaches_what_the_tracker_says(self, data):
         world = data.draw(preset_worlds(ks=st.integers(0, 40)))
-        paths, rest = enemy_rando_paths(world[1]), world[2:]
+        paths, rest = world[1], world[2:]
         rolls, floors = data.draw(enemy_rolls(paths))
         shut = shut_body(rolls, floors)
         for held in [world[0], world[0]._replace(ks=0)] + data.draw(st.lists(helds(ms=st.integers(0, 11)), max_size=3)):
@@ -308,7 +292,13 @@ class EnemyShut(unittest.TestCase):
         maps = 9  # Parse hangs these off the start in any file
         seeds = (([], [True, maps + 2]), ([bash], [True, maps + 1]), ([bash], [False, maps + 1]), ([stomp], [True, maps + 1]),
                  ([bash, stomp], [True, maps]), ([], [True, maps + 2]))
-        self.assertEqual([G.call("GameGlue.SeedLogic", shut) for shut, _ in seeds], [want for _, want in seeds])
+        self.assertEqual([G.call("GameGlue.SeedLogic", shut, "Casual") for shut, _ in seeds], [want for _, want in seeds])
+
+    def test_a_seed_without_the_line_leaves_out_every_lure_path(self):
+        with open(os.path.join(os.path.dirname(G.exe), "areas.ori"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("home: SunkenGladesRunaway\n\tconn: Ledge\n\t\tcasual Bash\n\t\tstandard Lure Stomp\nhome: Ledge\n")
+        lure, maps = enemytags.path_key("SunkenGladesRunaway", "Ledge", "standard Lure Stomp"), 9
+        self.assertEqual([G.call("GameGlue.SeedLogic", shut, "Standard")[1] - maps for shut in ([], [lure], None)], [2, 1, 1])
 
     def test_both_sides_give_a_path_the_same_key(self):
         for home, target in enemytags.compiled(TAGGED)[0]:
@@ -374,8 +364,9 @@ def flag_line(paths, variations, key_mode):
 FLAGLESS = {Variation.WARMTH_FRAGMENTS.value, Variation.WORLD_TOUR.value}
 
 
-def client_paths(meta):
+def client_paths(meta, shut=None):
     G.set("Randomizer.SeedMeta", meta)
+    G.set("RandomizerLocationManager.ShutPaths", shut)
     found = G.call("RandomizerLocationManager.InitializePaths")
     return None if found is None else set(found)
 
@@ -385,8 +376,8 @@ def enemy_rando_seed(variations):
 
 
 def tracker_paths(paths, variations):
-    """The path sets the tracker walks for a seed (web/tracker.py)."""
-    return set(enemy_rando_paths(paths) if enemy_rando_seed(variations) else paths)
+    """The path sets the tracker walks for a seed that doesn't say which enemies it rolled (web/tracker.py)."""
+    return {p for p in paths if not (enemy_rando_seed(variations) and p.endswith("-lure"))}
 
 
 def any_paths():
@@ -402,6 +393,8 @@ class Flags(unittest.TestCase):
         expected, got = tracker_paths(paths, variations), client_paths(meta)
         self.assertIsNotNone(got, meta)
         self.assertEqual(sorted(got), sorted(expected), meta)
+        # the seed's own //EnemyShut= line names the lure paths that don't count
+        self.assertEqual(sorted(client_paths(meta, [])), sorted(paths), meta)
 
     @settings(max_examples=examples(100))
     @given(path_sets())

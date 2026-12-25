@@ -264,13 +264,18 @@ def meta_truth(f, text):
     rolls = [enemyroll.rolls_of(l) for l in lines if l.startswith(enemyroll.META_PREFIX)]
     tiers = [[int(t) for t in l[len("//KeyTiers="):].split("+")] for l in lines if l.startswith("//KeyTiers=")]
     opts = ([enemyopts.parse_meta(l) for l in lines if l.startswith(enemyopts.META_PREFIX)] or [{}])[-1]
-    shut = [base64.b64decode(l[len(SHUT_PREFIX):], validate=True) for l in lines if l.startswith(SHUT_PREFIX)] or [b""]
+    shut = [base64.b64decode(l[len(SHUT_PREFIX):], validate=True) for l in lines if l.startswith(SHUT_PREFIX)]
     return {"SeedFormat": SEED_FORMAT, "PlayerCount": f["players"],
             "HpMode": opts.get("hp", "zone").lower(), "DmgMode": opts.get("dmg", "zone").lower(),
             "Floors": opts.get("floors") == "on",
             "RespawnMode": opts.get("respawn", "vanilla").lower(),
             "Rolls": table_of(rolls[-1]) if rolls else None, "KeyTiers": tiers[-1] if tiers else None,
-            "ShutPaths": sorted(int.from_bytes(shut[-1][i:i + 3], "big") for i in range(0, len(shut[-1]), 3))}
+            "ShutPaths": sorted(int.from_bytes(shut[-1][i:i + 3], "big") for i in range(0, len(shut[-1]), 3)) if shut else None}
+
+
+def shut_now():
+    paths = B.get("RandomizerLocationManager.ShutPaths")
+    return None if paths is None else sorted(paths)
 
 
 def table_of(rolls):
@@ -284,7 +289,7 @@ def meta_now():
             "Floors": B.get("RandomizerEnemies.Floors"),
             "RespawnMode": B.get("RandomizerEnemies.RespawnMode"),
             "Rolls": B.call("SeedfileGlue.Rolls"), "KeyTiers": B.get("RandomizerLocationManager.KeyTiers"),
-            "ShutPaths": sorted(B.get("RandomizerLocationManager.ShutPaths"))}
+            "ShutPaths": shut_now()}
 
 
 class MetaLines(unittest.TestCase):
@@ -1153,8 +1158,8 @@ class EnemyLines(unittest.TestCase):
         self.assertIsNone(client_rolls(line))
 
     def test_only_a_shut_line_that_reads_shuts_paths(self):
-        for line, bad, keys in (("", [], []), (SHUT_PREFIX, [], []), (SHUT_PREFIX + "AAAB////", [], [1, 0xffffff]),
-                                (SHUT_PREFIX + "AAAB//8=", [2], []), (SHUT_PREFIX + "AAAB//", [2], []), (SHUT_PREFIX + "?", [2], [])):
+        for line, bad, keys in (("", [], None), (SHUT_PREFIX, [], []), (SHUT_PREFIX + "AAAB////", [], [1, 0xffffff]),
+                                (SHUT_PREFIX + "AAAB//8=", [2], None), (SHUT_PREFIX + "AAAB//", [2], None), (SHUT_PREFIX + "?", [2], None)):
             report, _ = load("Standard,Clues,EnemyRando|seed\n%s\n" % line)
             self.assertEqual((report["threw"], report["bad"], report["logged"]), (None, bad, []), line)
             self.assertEqual(meta_now()["ShutPaths"], keys, line)

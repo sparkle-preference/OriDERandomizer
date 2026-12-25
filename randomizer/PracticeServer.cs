@@ -1073,7 +1073,7 @@ public static class PracticeServer {
         if (rolls != null) {
             RandomizerEnemies.SetRolls(rolls.Substring(SeedBoxes.RollsPrefix.Length));
             // only the site knows which paths the new rolls shut
-            RandomizerLocationManager.ShutPaths = new HashSet<int>();
+            RandomizerLocationManager.ShutPaths = null;
             RandomizerLocationManager.InitializeLogic();
         }
 

@@ -122,7 +122,7 @@ public static class Randomizer {
             SpawnScene = null;
             ShouldHideGladesStart = false;
             RandomizerLocationManager.KeyTiers = null;
-            RandomizerLocationManager.ShutPaths = new HashSet<int>();
+            RandomizerLocationManager.ShutPaths = null;
 
             // a practice session never reads the seed; its segment brings its own enemy lines
             if (PracticeController.Active) {

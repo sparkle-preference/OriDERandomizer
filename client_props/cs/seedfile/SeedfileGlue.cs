@@ -88,7 +88,7 @@ public static class SeedfileGlue {
         RandomizerEnemies.ResetOptions();
         RandomizerEnemies.Reset();
         RandomizerLocationManager.KeyTiers = null;
-        RandomizerLocationManager.ShutPaths = new HashSet<int>();
+        RandomizerLocationManager.ShutPaths = null;
         // keeps InitializeLogic to its resets: the areas parse runs on its own thread in game
         RandomizerLocationManager.HaveDownloadedAreas = false;
     }
