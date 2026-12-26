@@ -39,6 +39,10 @@ in its own parentheses. AND goes before OR, and once the answer is known the res
 
 In a multipickup, / is written //: MU|RI/27000={20000}//2/SH/Halved
 
+RB|1111 spawns the enemy in slot 88 at slots 91 and 92, which are in hundredths:
+- MU|RI/88=37/RI/91={Pos.x}*100//1+500/RI/92={Pos.y}*100//1/RB/1111 -> enemy 37, a fronkey, appears 5 to the right of Ori
+- the first of a kind can take up to ten seconds to load; setting slot 88 earlier loads it ahead of time
+
 Boxes
 ===
 Box n is the seed's nth BX line, counting from 0. {Bn} reads 1 while box n is on and 0

@@ -192,6 +192,9 @@ public static class RandomizerEnemies {
     private static float s_askedAt = -100f;
     private static bool s_warmed;
 
+    // RB|1111's enemies still waiting for their template: variant and spot
+    private static readonly List<KeyValuePair<int, Vector2>> s_due = new List<KeyValuePair<int, Vector2>>();
+
     // how far off its surface a turned walker spawns, so its capsule starts clear of the level
     public static float WalkerLift = 1.5f;
 
@@ -240,6 +243,9 @@ public static class RandomizerEnemies {
     // where the Pokeball lets its enemy go when its catch spot won't do, and how far a walker's floor may lie below
     public static float ReleaseReach = 4f;
     public static float ReleaseDrop = 20f;
+
+    // the upgrade that puts the Pokeball's enemy where slots 91 and 92 say
+    public const int SpawnHeldId = 1111;
 
     // testing: every rolled placeholder takes this kind or prefab; null undoes it
     public static void SetForce(string kindOrPrefab) {
@@ -475,6 +481,12 @@ public static class RandomizerEnemies {
         }
 
         s_nextScan = Time.realtimeSinceStartup + 0.5f;
+        // an RI can fill the ball too, so its template is fetched for whatever it holds
+        if (RandomizerBonusSkill.Pokeball > 0) {
+            Want(RandomizerBonusSkill.Pokeball - 1);
+        }
+
+        SpawnDue();
         if (Active && s_table == null) {
             Active = false;  // no rolls to play: vanilla enemies, and donor scenes only for the Pokeball
         }
@@ -512,6 +524,7 @@ public static class RandomizerEnemies {
 
     public static void Reset() {
         Active = false;
+        s_due.Clear();
         s_wanted.Clear();
         s_urgent.Clear();
         Unpin();
@@ -701,17 +714,70 @@ public static class RandomizerEnemies {
         var sein = Characters.Sein;
         var variant = s_variants[index];
         var at = Landing(sein.Position, sein.Position + new Vector3(sein.FaceLeft ? -offset.x : offset.x, offset.y), variant.Kind != null && Takes(variant.Kind, "air"));
-        var entity = SpawnVariant(index, at.x, at.y, 0f, at.x > sein.Position.x);
+        var manager = Core.Scenes.Manager;
+        var scene = manager.CurrentScene == null ? null : manager.GetSceneManagerScene(manager.CurrentScene.Scene);
+        var entity = Place(index, at, scene == null ? null : scene.SceneRoot);
+        if (entity != null) {
+            RandomizerPokeballWarp.Begin(entity, false, false);
+        }
+
+        return entity;
+    }
+
+    // RB|1111: what the ball holds, at the spot slots 91 and 92 name; the ball keeps it
+    public static void SpawnHeld() {
+        var index = RandomizerBonusSkill.Pokeball - 1;
+        if (CatchName(index) == null) {
+            Randomizer.log("enemies: nothing in slot 88 for RB|" + SpawnHeldId + " to spawn");
+            return;
+        }
+
+        s_due.Add(new KeyValuePair<int, Vector2>(index, RandomizerBonusSkill.PokeballSpot));
+        SpawnDue();
+    }
+
+    // one whose template isn't there yet waits for it; one whose room isn't up is dropped, as a room going down drops its enemies
+    private static void SpawnDue() {
+        // a pause only stops what was there when it began
+        if (s_due.Count == 0 || Characters.Sein.IsSuspended || GameController.Instance.GameplaySuspended) {
+            return;
+        }
+
+        var manager = Core.Scenes.Manager;
+        var waiting = s_due.ToArray();
+        s_due.Clear();
+        foreach (var due in waiting) {
+            if (!manager.SceneVisibleAtPosition(due.Value)) {
+                Randomizer.log("enemies: no room up at " + due.Value + " for RB|" + SpawnHeldId);
+                continue;
+            }
+
+            var entity = Place(due.Key, due.Value, manager.FindLoadedSceneRootFromPosition(due.Value));
+            if (entity == null) {
+                s_due.Add(due);
+                continue;
+            }
+
+            // a death undoes whatever asked for it, so the enemy goes too
+            entity.gameObject.AddComponent<DestroyOnRestoreCheckpoint>();
+        }
+    }
+
+    // a load or a death forgets the spawns still waiting
+    public static void OnGameSerializeLoad() {
+        s_due.Clear();
+    }
+
+    // outside any placeholder: the enemy lives and unloads with root's scene, and the ball can take it back; null while its template loads
+    private static Entity Place(int index, Vector3 at, SceneRoot root) {
+        var entity = SpawnVariant(index, at.x, at.y, 0f, at.x > Characters.Sein.Position.x);
         if (entity == null) {
             return null;
         }
 
-        // it lives and unloads with the scene it was let go in
-        var manager = Core.Scenes.Manager;
-        var scene = manager.CurrentScene == null ? null : manager.GetSceneManagerScene(manager.CurrentScene.Scene);
-        if (scene != null && scene.SceneRoot != null) {
-            entity.transform.parent = scene.SceneRoot.transform;
-            entity.SetSceneRoot(manager.CurrentScene.SceneMoonGuid);
+        if (root != null) {
+            entity.transform.parent = root.transform;
+            entity.SetSceneRoot(root.MetaData.SceneMoonGuid);
         }
 
         var fish = entity as FishEnemy;
@@ -728,7 +794,6 @@ public static class RandomizerEnemies {
         }
 
         entity.gameObject.AddComponent<RandomizerReleased>().Variant = index;
-        RandomizerPokeballWarp.Begin(entity, false, false);
         return entity;
     }
 
@@ -1398,6 +1463,11 @@ public static class RandomizerEnemies {
         }
 
         Unpin();
+    }
+
+    // a room loading only for its enemies, which nothing waiting on Ori's own rooms needs
+    public static bool Fetching(SceneManagerScene scene) {
+        return s_pins.Contains(scene.MetaData.Scene);
     }
 
     private static void Unpin() {

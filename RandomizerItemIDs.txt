@@ -57,9 +57,11 @@ Randomizer inventory ids.
 85 - Last AltR y position
 86 - Last Soul Link x position
 87 - Last Soul Link y position
-88 - Pokeball contents (the caught enemy's variant + 1)
+88 - Pokeball contents (the enemy's number in bf.orirando.com/enemies.txt: a fronkey, frog, baneling, bird or fish)
 89 - Pokeball catch offset along Ori's facing, in hundredths
 90 - Pokeball catch offset up, in hundredths
+91 - Where RB|1111 spawns it: x position, in hundredths
+92 - Where RB|1111 spawns it: y position, in hundredths
 
 
 === Bonus Skills ===
@@ -262,6 +264,7 @@ Enhanced mode -- April Fools :)
 1108 - Enable Autoplayer (collects one in-logic location per second)
 1109 - Enable Pickup Drop (grants and deletes pickup.tmp)
 1110 - Save at allies' soul links (ghosts)
+1111 - Spawn Pokeball Enemy: a copy of what 88 holds appears at 91,92, in any room that's loaded (a death takes it back)
 
 
 1600 - Pickups found everywhere

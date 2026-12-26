@@ -72,7 +72,8 @@ public static class RandomizerItems {
         { "911", "Glades Relic" }, { "912", "Grove Relic" }, { "913", "Grotto Relic" },
         { "914", "Blackroot Relic" }, { "915", "Swamp Relic" }, { "916", "Ginso Relic" },
         { "917", "Valley Relic" }, { "918", "Misty Relic" }, { "919", "Forlorn Relic" },
-        { "920", "Sorrow Relic" }, { "921", "Horu Relic" }, { "1100", "Enable Frag-Sense variant" }
+        { "920", "Sorrow Relic" }, { "921", "Horu Relic" }, { "1100", "Enable Frag-Sense variant" },
+        { "1111", "Spawn Pokeball Enemy" }
     };
 
     public static Dictionary<int, string> BonusSkillNames = new Dictionary<int, string> {

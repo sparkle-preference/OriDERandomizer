@@ -242,7 +242,7 @@ public class Projectile : MonoBehaviour, IDamageReciever, IAttackable, IChargeFl
         // a water-born enemy's shot stays alive under water
         if (!m_wetChecked) {
             m_wetChecked = true;
-            m_bornWet = RandomizerEnemies.Active && WaterZone.PositionInWater(Position) && RandomizerEnemies.WaterBornShot(Owner);
+            m_bornWet = WaterZone.PositionInWater(Position) && RandomizerEnemies.WaterBornShot(Owner);
         }
 
         if (!m_bornWet && WaterZone.PositionInWater(Position)) {

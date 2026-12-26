@@ -485,6 +485,9 @@ public static class RandomizerBonusSkill {
         set => set(88, value);
     }
 
+    // where RB|1111 puts it
+    public static Vector2 PokeballSpot => new Vector2(get(91) / 100f, get(92) / 100f);
+
     public static int LevelExplosionCooldown;
 
     public static Vector3 LastAltR {

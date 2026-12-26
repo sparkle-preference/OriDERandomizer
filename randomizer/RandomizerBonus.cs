@@ -651,6 +651,12 @@ public static class RandomizerBonus {
                 }
 
                 return;
+            case RandomizerEnemies.SpawnHeldId:
+                if (!flag) {
+                    RandomizerEnemies.SpawnHeld();
+                }
+
+                return;
             default:
                 if (flag) {
                     Characters.Sein.Inventory.IncRandomizerItem(ID, -1);

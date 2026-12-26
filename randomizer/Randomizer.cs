@@ -886,9 +886,9 @@ public static class Randomizer {
                     Characters.Sein.Position = WarpTarget;
                     Characters.Sein.Speed = new Vector3(0f, 0f);
                     Characters.Ori.Position = new Vector3(WarpTarget.x, WarpTarget.y - 5);
-                    var loading = false;
+                    var loading = Scenes.Manager.IsLoadingScene(WarpTarget);
                     foreach (var sms in Scenes.Manager.ActiveScenes) {
-                        if (sms.CurrentState == SceneManagerScene.State.Loading) {
+                        if (sms.CurrentState == SceneManagerScene.State.Loading && !RandomizerEnemies.Fetching(sms)) {
                             loading = true;
                             break;
                         }
@@ -1407,10 +1407,7 @@ public static class Randomizer {
             DebugMenuB.DebugControlsEnabled = true;
         }
 
-        if (Characters.Sein && Characters.Sein.Inventory != null) {
-            RandomizerEnemies.Want(RandomizerBonusSkill.Pokeball - 1);
-        }
-
+        RandomizerEnemies.OnGameSerializeLoad();
         if (Scenes.Manager.CurrentScene?.Scene != "titleScreenSwallowsNest") {
             RandomizerTrackedDataManager.Reset();
             RandomizerTrackedDataManager.UpdateBitfields();
