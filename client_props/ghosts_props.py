@@ -158,7 +158,7 @@ def model_unpack(data):
     while at < len(data):
         n = data[at]
         at += 1
-        if n == 0 or n > 48 or at + n > len(data):
+        if n == 0 or n > 52 or at + n > len(data):
             break
         decoded = model_decode(data[at:at + n])
         at += n

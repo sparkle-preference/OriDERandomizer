@@ -17,13 +17,13 @@ import zlib
 
 from hypothesis import assume, given, settings, strategies as st
 
-from client_props.base import HERE, examples
-from client_props.cs_bridge import BridgeDied, CsError, outcome, slice_bridge
+from client_props.base import CLIENT, HERE, examples
+from client_props.cs_bridge import BridgeDied, BuildError, CsError, outcome, slice_bridge
 from client_props.strategies import practice as S
 
 SOURCES = ["randomizer/" + f for f in ("JsonValue.cs", "ZipStore.cs", "FolderStore.cs", "PracticeFolder.cs",
                                         "PracticeDefaults.cs", "BfrpFile.cs", "PracticeSegment.cs", "SeedBoxes.cs",
-                                        "RandomizerBox.cs", "RandomizerAction.cs", "RandomizerInventory.cs")]
+                                        "RandomizerAction.cs", "RandomizerInventory.cs")]
 # RandomizerBox.cs indexes from the end, which the compiler lowers to System.Index
 SOURCES += ["language_support/Index.cs", "language_support/NullableAttributes.cs"]
 EXTRA =[os.path.join(HERE, "cs", "practice", f) for f in ("Stubs.cs", "Glue.cs")]
@@ -39,9 +39,21 @@ NEVER_GIVEN = set()
 GOOD_BFRP = b""
 
 
+def box_source():
+    """A copy of RandomizerBox.cs without its extension operator, which takes a newer C# than the .NET 8 SDK has."""
+    with open(os.path.join(CLIENT, "randomizer", "RandomizerBox.cs"), encoding="utf-8", newline="") as f:
+        text = f.read()
+    if text.count("box.Color == DefaultColor") != 1:
+        raise BuildError("randomizer/RandomizerBox.cs: the color comparison moved; update box_source")
+    path = os.path.join(WORK, "RandomizerBox.cs")
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(text.replace("box.Color == DefaultColor", "box.Color.Equals(DefaultColor)"))
+    return path
+
+
 def setUpModule():
     global B, LOCS, NEVER_GIVEN, GOOD_BFRP
-    B = slice_bridge("practice", SOURCES, extra=EXTRA, game=True)
+    B = slice_bridge("practice", SOURCES, extra=EXTRA + [box_source()], game=True)
     LOCS = B.call("PracticeGlue.Locations")
     NEVER_GIVEN = {k for k, kind, special in LOCS if kind == "ProgressiveMap" or (kind == "Skill" and special == 0)}
     with scratch() as d:
