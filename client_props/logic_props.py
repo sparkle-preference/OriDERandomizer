@@ -15,7 +15,7 @@ from client_props.strategies.logic import (EVENTS, PATHSETS, PRESETS, SKILLS, SP
                                            helds, path_sets, preset_paths)
 from enums import KeyMode, LogicPath, Variation, presets
 from reachable import Map, PlayerState, initial_area_by_spawn
-from seedbuilder.entrances import SHARD_TELEPORTERS
+from seedbuilder.entrances import SHARD_TELEPORTERS, keys_only_for_doors
 from seedbuilder import enemyroll, enemytags, generator
 from seedbuilder.generator import SPAWN_SPOTS, keysanity_map, warp_targets2
 from seedbuilder.oriparse import get_areas, get_path_tags, hardest_pathset_from_tags
@@ -570,9 +570,6 @@ class Parse(unittest.TestCase):
 
 # --- entrance shuffle ---
 
-KEY_DOORS = {"GinsoKey": "GinsoOuterDoor", "ForlornKey": "ForlornOuterDoor", "HoruKey": "HoruOuterDoor"}
-
-
 def entrance_doors():
     """RandomizerEntrances.Doors as [name, x, y, key] rows."""
     return G.call("GameGlue.EntranceDoors")
@@ -586,13 +583,12 @@ def generator_doors():
 
 
 def entrance_view(conns, doors):
-    """Plain-parse conns as an Entrance world builds them: keysOnlyForDoors, then randomize_entrances' strip."""
+    """Plain-parse conns as an Entrance world builds them: keys_only_for_doors, then randomize_entrances' strip."""
     out = []
     for s, d, req in conns:
         if s in doors and ("OuterDoor" in d or "InnerDoor" in d):
             continue
-        kept = [p for p in req.split(", ") if not (p in KEY_DOORS and (d != KEY_DOORS[p] or "InnerDoor" in s))]
-        out.append((s, d, tuple(sorted(kept))))
+        out.append((s, d, tuple(sorted(keys_only_for_doors(s, d, req.split(", "))))))
     return sorted(out)
 
 
@@ -615,15 +611,15 @@ class Entrance(unittest.TestCase):
                      B.call("LogicGlue.EntranceConns", AREAS, list(paths), doors, shut))
         self.assertEqual(got, entrance_view(plain, set(doors)))
 
-    def test_a_dungeon_key_gates_only_its_own_outer_door_from_outside(self):
+    def test_a_dungeon_key_gates_only_its_own_outer_door_and_the_sunstone_frog(self):
         doors = [row[0] for row in entrance_doors()]
         gated = set()
         for s, d, req in B.call("LogicGlue.EntranceConns", AREAS, list(PATHSETS), doors):
             self.assertFalse(s in doors and ("OuterDoor" in d or "InnerDoor" in d), (s, d))
-            for key in set(req.split(", ")) & set(KEY_DOORS):
-                self.assertEqual((d, "InnerDoor" in s), (KEY_DOORS[key], False), (s, d, req))
-                gated.add(key)
-        self.assertEqual(gated, set(KEY_DOORS))
+            gated |= {(key, s, d) for key in ("GinsoKey", "ForlornKey", "HoruKey") if key in req.split(", ")}
+        self.assertEqual(gated, {("GinsoKey", "OuterSwampUpperArea", "GinsoOuterDoor"), ("ForlornKey", "OutsideForlorn", "ForlornOuterDoor"),
+                                 ("HoruKey", "HorufieldsHoruDoor", "HoruOuterDoor"),
+                                 ("HoruKey", "WilhelmLedge", "ValleyMain"), ("HoruKey", "WilhelmLedge", "KuroPerchExp")})
 
     def test_a_shards_seed_puts_two_shards_on_each_dungeon_teleporter(self):
         doors = [row[0] for row in entrance_doors()]

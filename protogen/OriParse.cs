@@ -127,7 +127,8 @@ namespace Protogen {
                 }
 
                 foreach (var key in DungeonKeyDoors) {
-                    if (target != key.Value || home.Contains("InnerDoor")) {
+                    // the frog on this ledge only spawns with the Sunstone
+                    if (home != "WilhelmLedge" && (target != key.Value || home.Contains("InnerDoor"))) {
                         conn.Requirement.Unlocks.Remove(key.Key);
                     }
                 }
