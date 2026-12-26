@@ -25,11 +25,12 @@ Save                Save and keep editing
 Save & Retry        Save and restart the attempt
 Reload              Reload from disk, dropping edits since the last save
 Reload & Retry      The same, then restart the attempt
-Undo                Undo the last box drawn, moved or deleted
+Undo, Redo          Step back and forth through your changes
 Copy Lines          Copy the box lines, to paste into the plando builder
 Open in Browser     Open the segment editor page
-Create Box          Pick a type (item, solid, kill, unsafe or goal) and a shape, then draw
+Create Box          Pick a type (none, item, solid, kill, unsafe or goal) and a shape, then draw
 Adjust Boxes        Drag a box to move it, an edge or corner to resize it
+Edit Boxes          Click a convex or polygon box to change its shape
 Delete Boxes        Click a box to delete it
 Edit Variant?       With variants: whether new boxes are shared or belong to the currently active variant
 WASD                Pan the camera
@@ -38,19 +39,22 @@ Right click         Stand Ori at the cursor (loads the scenes there)
 Box shapes:
 Rectangle           Drag from corner to corner
 Convex              Click points and the box stretches around all of them; Confirm once there are three. Not for unsafe or goal boxes
-Polygon             Click the corners of an outline in order, then Confirm. Add Loop starts another outline in the same box. Solid boxes only
+Polygon             Click the corners of an outline in order, then Confirm. Add Loop starts another outline in the same box, and Subtract Loop one that is cut out of it. Only for solid boxes and ones with no type, which can't hold an item in this shape
 Discard throws away the points clicked so far, and Undo Last Point the last one.
 
 Keys (the buttons show theirs too):
 Enter               Save & Retry
 Ctrl+Enter          Reload & Retry
 Z                   Undo, or Undo Last Point while a shape has points down
+Shift+Z             Redo
 Ctrl+C              Copy Lines
 M                   Switch between Create Box and Adjust Boxes
-1 to 5              Create an item, solid, kill, unsafe or goal box
+E                   Switch between Create Box and Edit Boxes
+F                   In Adjust Boxes, flip the convex or polygon box under the cursor left to right (Shift+F: top to bottom)
+1 to 6              Create a box with no type, or an item, solid, kill, unsafe or goal box
 Ctrl+1 to Ctrl+3    Rectangle, convex or polygon
 C                   Confirm
-L                   Add Loop
+L                   Add Loop (Shift+L: Subtract Loop)
 X                   Discard, or with no points down, delete the box under the cursor
 
 The pause menu while editing: BACK TO EDITING, SAVE, RELOAD FROM DISK, EXIT TO PRACTICE MENU, SAVE AND RETRY.
