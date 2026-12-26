@@ -329,6 +329,7 @@ public static class SeedfileGlue {
             { "corners", new List<double> { box.Rect.xMin, box.Rect.yMin, box.Rect.xMax, box.Rect.yMax } },
             { "shape", box.ShapeType.ToString() },
             { "points", box.Points == null ? null : box.Points.Select(l => l.Select(p => new List<double> { p.x, p.y }).ToList()).ToList() },
+            { "cuts", box.Points == null ? null : box.Points.Select(l => l.Subtract).ToList() },
             { "color", box.Invisible ? null : new List<int> { c.r, c.g, c.b, c.a } },
             { "once", box.Once }, { "solid", box.Solid }, { "goal", box.Goal }, { "deleted", box.Deleted },
             { "unsafe", box.Unsafe }, { "trigger", box.Trigger.ToString() },

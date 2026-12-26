@@ -671,7 +671,8 @@ SHAPE_TYPES = {"convex": "ConvexHull", "loop": "Polygon", "orientedloop": "Orien
 
 
 def shape_model(field):
-    """RandomizerBox.ParseShape on a line's third field: (ShapeType, loops of (x, y), corners), or None where it throws."""
+    """RandomizerBox.ParseShape on a line's third field: (ShapeType, loops of (x, y), corners), or None where it throws.
+    A loop that "subtract" opens is an SF.Cut."""
     parts = field.split(",")
     kind = parts[0].lower()
     if kind not in SHAPE_TYPES:
@@ -681,8 +682,8 @@ def shape_model(field):
         return "Rectangle", None, [min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)]
     loops, k = [[]], 1
     while k < len(parts):
-        if kind != "convex" and parts[k].lower() == "loop":
-            loops.append([])
+        if kind != "convex" and parts[k].lower() in ("loop", "subtract"):
+            loops.append(SF.Cut() if parts[k].lower() == "subtract" else [])
             k += 1
         elif k == len(parts) - 1:
             break
@@ -789,7 +790,11 @@ class Boxes(unittest.TestCase):
         for mine, theirs in zip(loops, box["points"]):
             for p, q in zip(mine, theirs):
                 self.assertTrue(near(q[0], p[0]) and near(q[1], p[1]), (p, q))
-        self.assertEqual(js("parse_shape", field)["loops"], [[list(p) for p in l] for l in loops])
+        read, cuts = js("parse_shape", field), [isinstance(l, SF.Cut) for l in loops]
+        self.assertEqual(read["loops"], [[list(p) for p in l] for l in loops])
+        self.assertEqual(box["cuts"], cuts)
+        # the word changes nothing in an orientedLoop, so the builder writes loop there
+        self.assertEqual(read["cuts"], [c and kind != "OrientedPolygon" for c in cuts])
 
     @settings(max_examples=examples(150))
     @given(SF.shapes(), st.floats(-2000, 2000), st.floats(-2000, 2000))
@@ -909,10 +914,14 @@ def winding(ring, x, y):
 
 
 def holds_model(kind, rings, p):
-    """An orientedLoop's loops fill together by nonzero winding; any other kind's rings each even-odd."""
+    """An orientedLoop's loops fill together by nonzero winding; any other kind's rings each even-odd, in order, an SF.Cut taking away."""
     if kind == "orientedloop":
         return sum(winding(r, *p) for r in rings) != 0
-    return any(even_odd(r, *p) for r in rings)
+    held = False
+    for ring in rings:
+        if even_odd(ring, *p):
+            held = not isinstance(ring, SF.Cut)
+    return held
 
 
 def reach(p, a, b):

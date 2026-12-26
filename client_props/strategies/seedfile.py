@@ -101,7 +101,7 @@ def shape_fields(draw, corners=True):
     parts = [word]
     for k in range(draw(st.integers(1, 3))):
         if k:
-            parts.append(draw(st.sampled_from(["loop", "Loop", "LOOP"])))
+            parts.append(draw(st.sampled_from(["loop", "Loop", "LOOP", "subtract", "Subtract"])))
         points = draw(st.integers(3, 5)) if draw(st.integers(0, 3)) else draw(st.integers(0, 2))
         parts += draw(st.lists(number, min_size=2 * points, max_size=2 * points + draw(st.integers(0, 4)) // 4))
     return ",".join(parts)
@@ -115,13 +115,16 @@ def shapes(draw):
     kind = draw(st.integers(0, 2))
     if kind == 0:
         return draw(st.sampled_from(["convex", "Convex"])) + "," + loop()
-    loops = [loop() for _ in range(draw(st.integers(1, 3)))]
-    if kind == 2:
-        return draw(st.sampled_from(["orientedLoop", "ORIENTEDLOOP"])) + "," + ",loop,".join(loops)
-    return ",".join(draw(st.sampled_from(["loop", "LOOP"])) + "," + l for l in loops)
+    words = [draw(st.sampled_from(["orientedLoop", "ORIENTEDLOOP"] if kind == 2 else ["loop", "LOOP"]))]
+    words += [draw(st.sampled_from(["loop", "LOOP", "subtract"])) for _ in range(draw(st.integers(0, 2)))]
+    return ",".join(word + "," + loop() for word in words)
 
 
 quarter = st.integers(-48, 48).map(lambda n: n / 4)
+
+
+class Cut(list):
+    """A loop that takes ground from the ones before it."""
 
 
 @st.composite
@@ -130,7 +133,9 @@ def drawn_shapes(draw):
     kind = draw(st.sampled_from(["convex", "loop", "orientedLoop"]))
     loops = draw(st.lists(st.lists(st.tuples(quarter, quarter), min_size=3, max_size=7), min_size=1,
                           max_size=1 if kind == "convex" else 3))
-    return kind + "," + ",loop,".join(",".join("%r,%r" % p for p in l) for l in loops), kind.lower(), loops
+    loops = [Cut(l) if k and draw(st.booleans()) else l for k, l in enumerate(loops)]
+    words = [kind] + ["subtract" if isinstance(l, Cut) else "loop" for l in loops[1:]]
+    return ",".join(word + "," + ",".join("%r,%r" % p for p in l) for word, l in zip(words, loops)), kind.lower(), loops
 
 
 # sixteenths between the quarter lines, so few of them land on an outline

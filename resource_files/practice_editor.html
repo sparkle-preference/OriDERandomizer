@@ -1118,20 +1118,24 @@
 
   // ---- shaped boxes: b.shape is the line's third field, read as the game does (the plando builder's boxes.js) ----
   var SHAPE_WORDS = { convex: 'convex', loop: 'loop', orientedloop: 'orientedLoop', previewloop: 'previewLoop' };
-  // {kind, loops of [x, y]}, or null where the game throws: every loop needs three points, a last x alone is dropped
+  // {kind, loops of [x, y], cuts}, or null where the game throws: every loop needs three points, a last x alone is dropped.
+  // cuts[k]: loop k began with "subtract", so it takes ground from the loops before it; an orientedLoop has none.
   function parseShape(text) {
-    var parts = (text || '').split(','), kind = parts[0].toLowerCase(), loops = [[]];
+    var parts = (text || '').split(','), kind = parts[0].toLowerCase(), loops = [[]], cuts = [false];
     if (!SHAPE_WORDS.hasOwnProperty(kind)) return null;
     for (var k = 1; k < parts.length;) {
-      if (kind !== 'convex' && parts[k].toLowerCase() === 'loop') { loops.push([]); k++; }
+      var word = parts[k].toLowerCase();
+      if (kind !== 'convex' && (word === 'loop' || word === 'subtract')) { loops.push([]); cuts.push(word === 'subtract' && kind !== 'orientedloop'); k++; }
       else if (k === parts.length - 1) break;
       else if (!numeric(parts[k]) || !numeric(parts[k + 1])) return null;
       else { loops[loops.length - 1].push([Number(parts[k]), Number(parts[k + 1])]); k += 2; }
     }
-    return kind !== 'previewloop' && loops.some(function (l) { return l.length < 3; }) ? null : { kind: kind, loops: loops };
+    return kind !== 'previewloop' && loops.some(function (l) { return l.length < 3; }) ? null : { kind: kind, loops: loops, cuts: cuts };
   }
   function writeShape(read) {
-    return SHAPE_WORDS[read.kind] + read.loops.map(function (l) { return l.map(function (p) { return ',' + num(p[0]) + ',' + num(p[1]); }).join(''); }).join(',loop');
+    return read.loops.map(function (l, k) {
+      return (!k ? SHAPE_WORDS[read.kind] : read.cuts[k] ? ',subtract' : ',loop') + l.map(function (p) { return ',' + num(p[0]) + ',' + num(p[1]); }).join('');
+    }).join('');
   }
   // '', 'convex' or 'loop'; an orientedLoop or previewLoop is a loop
   function shapeKind(b) { var read = b.shape ? parseShape(b.shape) : null; return !read ? '' : read.kind === 'convex' ? 'convex' : 'loop'; }
@@ -1153,12 +1157,17 @@
     return sorted.length < 3 ? sorted : half(sorted).concat(half(sorted.reverse()));
   }
   // What a shaped box covers, as rings of [lat, lng]: a convex box's hull, or each loop. A loop fills even-odd
-  // and the game unions the loops, so they are drawn one apiece.
+  // and the game takes the loops in order, so they are drawn one apiece.
   function ringsOf(b) {
     var read = b.shape ? parseShape(b.shape) : null;
     if (!read) return [];
     var rings = read.kind === 'convex' ? [hull(read.loops[0])] : read.loops.filter(function (l) { return l.length; });
     return rings.map(function (ring) { return ring.map(function (p) { return [p[1], p[0]]; }); });
+  }
+  // for each of ringsOf, whether it takes ground away
+  function cutsOf(b) {
+    var read = b.shape ? parseShape(b.shape) : null;
+    return read ? read.cuts.filter(function (cut, k) { return read.loops[k].length; }) : [];
   }
   // what L.polygon draws: a face per ring, or one face holding every ring of an orientedLoop
   function facesOf(b) { var rings = ringsOf(b); return windsTogether(b) && rings.length ? [rings] : rings; }
@@ -1167,7 +1176,7 @@
   function shiftShape(b, from, dx, dy) {
     var read = parseShape(from); if (!read) return;
     var mx = num(dx), my = num(dy);
-    setShape(b, { kind: read.kind, loops: read.loops.map(function (l) { return l.map(function (p) { return [p[0] + mx, p[1] + my]; }); }) });
+    setShape(b, { kind: read.kind, cuts: read.cuts, loops: read.loops.map(function (l) { return l.map(function (p) { return [p[0] + mx, p[1] + my]; }); }) });
   }
   // b.shape rewritten from its points, its corners following in place: the map finds a box by its corners array
   function setShape(b, read) {
@@ -1197,12 +1206,17 @@
     });
     return best;
   }
-  // a loop keeps three points: at three, removing one removes the loop, and a box's only loop stays (false)
+  // A loop keeps three points: at three, removing one removes the loop, and any cuts that leaves first, with
+  // nothing to cut. A box's only ground stays (false).
   function removePoint(b, loop, k) {
     var read = parseShape(b.shape);
     if (read.loops[loop].length > 3) read.loops[loop].splice(k, 1);
-    else if (read.loops.length > 1) read.loops.splice(loop, 1);
-    else return false;
+    else {
+      read.loops.splice(loop, 1); read.cuts.splice(loop, 1);
+      var first = read.cuts.indexOf(false);
+      if (first < 0) return false;
+      read.loops.splice(0, first); read.cuts.splice(0, first);
+    }
     setShape(b, read);
     return true;
   }
@@ -1213,7 +1227,7 @@
     var kept = read.loops[0].filter(function (p) { return h.some(function (a, k) { return onto(a, h[(k + 1) % h.length], p[0], p[1]).d <= 0.01; }); });
     if (kept.length >= 3 && kept.length < read.loops[0].length) setShape(b, { kind: 'convex', loops: [kept] });
   }
-  // The same ground as another kind: '' is the rectangle around it, a convex is the hull of every point,
+  // The same ground as another kind: '' is the rectangle around it, a convex is the hull of every loop but the cuts,
   // a loop is the outline it had. A box too flat to have a hull stays as it is.
   function reshape(b, kind) {
     if (kind === shapeKind(b)) return;
@@ -1221,13 +1235,14 @@
     var c = b.box, x1 = Math.min(c[0], c[2]), y1 = Math.min(c[1], c[3]), x2 = Math.max(c[0], c[2]), y2 = Math.max(c[1], c[3]);
     var read = b.shape ? parseShape(b.shape) : null;
     var rings = !read ? [[[x1, y1], [x2, y1], [x2, y2], [x1, y2]]] : read.kind === 'convex' ? [hull(read.loops[0])] : read.loops;
-    if (kind === 'convex') rings = [hull([].concat.apply([], rings))];
+    if (kind === 'convex') rings = [hull([].concat.apply([], rings.filter(function (ring, k) { return !read || !read.cuts[k]; })))];
     if (rings.every(function (ring) { return ring.length >= 3; })) setShape(b, { kind: kind, loops: rings });
   }
   // a loop box with one more loop: a small triangle past its right side, wound with the box's net turn so it adds ground
   function addLoop(b) {
     var read = parseShape(b.shape), c = b.box, tri = [[c[2] + 1, c[1]], [c[2] + 3, c[1]], [c[2] + 2, c[1] + 2]];
     read.loops.push(read.loops.reduce(function (s, l) { return s + signedArea(l); }, 0) < 0 ? tri.reverse() : tri);
+    read.cuts.push(false);
     setShape(b, read);
   }
   // what only a rectangle does, and what a loop box does only when solid: it has no inside to touch
@@ -1248,11 +1263,11 @@
   function hasFlag(b, flag) { return flagsOf(b).some(function (f) { return f.toLowerCase() === flag; }); }
   function setFlags(b, l) { b.flags = l.join(','); }
   function gone(b) { return hasFlag(b, 'tombstone'); }
-  // in game each preset flag sets the color in turn, so the last one shows
+  // in game each preset flag sets the color in turn, so the last one shows; with none, a box that gives looks like item or ritem
   function presetOf(b) { return flagsOf(b).map(function (f) { return f.toLowerCase(); }).filter(function (f) { return DEFAULT_COLOR[f]; }).pop() || ''; }
   function colorOf(b) {
-    var preset = presetOf(b);
-    return b.color && !hidden(b) ? '#' + b.color.replace('#', '').slice(0, 6) : (DEFAULT_COLOR[preset] || DEFAULT_COLOR.item);
+    var preset = presetOf(b) || (!b.give ? '' : hasFlag(b, 'once') ? 'item' : 'ritem');
+    return b.color && !hidden(b) ? '#' + b.color.replace('#', '').slice(0, 6) : DEFAULT_COLOR[preset] || '#808080';
   }
   function boxLabel(b) {
     var preset = presetOf(b);
@@ -1306,7 +1321,8 @@
   function recolorBox(coords) {
     var s = shapeFor(coords);
     if (!s) return rebuildShapes();
-    s.faces.forEach(function (f) { f.setStyle({ color: boxColor(s.entry), dashArray: hidden(s.entry.b) ? '4 4' : null }); });
+    var cuts = cutsOf(s.entry.b);
+    s.faces.forEach(function (f, k) { f.setStyle({ color: boxColor(s.entry), dashArray: hidden(s.entry.b) || cuts[k] ? '4 4' : null }); });
   }
   // a variant's box wears the variant color unless it was given one of its own
   function boxColor(entry) {
@@ -1343,9 +1359,11 @@
       var look = { color: boxColor(entry), weight: 2, opacity: entry.locked ? 0.5 : 1, fillOpacity: entry.locked ? 0.05 : state.editing ? 0.3 : 0.15,
         dashArray: hidden(entry.b) ? '4 4' : null, interactive: !entry.locked };
       // a shape this page can't read still shows, as the rectangle around it
-      var drawn = facesOf(entry.b);
+      var drawn = facesOf(entry.b), cuts = cutsOf(entry.b);
       if (windsTogether(entry.b)) look.fillRule = 'nonzero';
-      var faces = drawn.length ? drawn.map(function (face) { return L.polygon(face, look).addTo(state.map); }) : [L.rectangle(bounds(b), look).addTo(state.map)];
+      // a cut shows as a dashed line with nothing in it
+      var cutLook = Object.assign({}, look, { dashArray: '4 4', fillOpacity: 0 });
+      var faces = drawn.length ? drawn.map(function (face, k) { return L.polygon(face, cuts[k] ? cutLook : look).addTo(state.map); }) : [L.rectangle(bounds(b), look).addTo(state.map)];
       var shape = { entry: entry, layers: faces.slice(), faces: faces, sig: sig };
       if (drawn.length) shape.redraw = function () { drawShaped(shape); };
       shapes.push(shape);
@@ -1695,7 +1713,7 @@
         tr.appendChild(td(numCell(nums[i])));
         var flags = flagSelect({ get: function () { return flagsOf(b); }, set: function (l) { setFlags(b, l); drawEye(); gives.refresh(); rebuildShapes(); },
           describe: function (f) { return describeOn(b, f); } });
-        var gives = pickSelect({ get: function () { return splitCode(b.give); }, set: function (l) { b.give = joinCodes(l); flags.refresh(); rebuildShapes(); },
+        var gives = pickSelect({ get: function () { return splitCode(b.give); }, set: function (l) { b.give = joinCodes(l); drawEye(); flags.refresh(); rebuildShapes(); },
           placeholder: function () { return hasFlag(b, 'kill') ? 'kills Ori' : 'what it gives; a message is SH|text'; } });
         tr.appendChild(td(flags));
         for (var k = 0; k < 4; k++) (function (k) {
@@ -1718,7 +1736,7 @@
         tr.appendChild(td(pick));
         tr.appendChild(td(gives));
         // any box can wear its own color; its flags pick the default
-        var color = document.createElement('input'); color.type = 'color'; color.title = b.color ? 'own color' : 'the default for its flags';
+        var color = document.createElement('input'); color.type = 'color'; color.title = b.color ? 'own color' : 'the default for its flags and what it gives';
         color.onchange = function () { b.color = color.value.replace('#', ''); recolorBox(coords); };
         tr.appendChild(td(color));
         // invisible: it still works, nobody sees it
