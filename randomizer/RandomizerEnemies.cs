@@ -1456,6 +1456,13 @@ public static class RandomizerEnemies {
             return;
         }
 
+        // one dropped on its way in, by a quit to the title, is asked for again
+        for (var i = s_pins.Count - 1; i >= 0; i--) {
+            if (manager.GetSceneManagerScene(s_pins[i]) == null) {
+                s_pins.RemoveAt(i);
+            }
+        }
+
         foreach (var prefab in s_wanted) {
             if (s_donors.TryGetValue(prefab, out var scene) && s_pins.Contains(scene)) {
                 return;
