@@ -1527,6 +1527,12 @@ public class RandomizerPokeballWarp : MonoBehaviour {
         warp.m_scale = entity.transform.localScale;
         warp.m_body = entity.GetComponent<Rigidbody>();
         warp.m_kinematic = warp.m_body != null && warp.m_body.isKinematic;
+        // nested parts (the health bar) attach at world size, so ahead of the first shrink
+        foreach (var nested in entity.GetComponentsInChildren<EntityNestedPrefab>()) {
+            nested.enabled = false;
+            nested.InstantiatePrefab();
+        }
+
         warp.Hold(true);
         warp.Step(0f);
     }
