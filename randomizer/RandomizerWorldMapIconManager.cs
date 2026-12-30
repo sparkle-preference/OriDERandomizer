@@ -40,6 +40,7 @@ public class RandomizerWorldMapIconManager {
         new RandomizerWorldMapIcon(RandomizerWorldMapIconType.Plant, new Vector3(-468.2f, -67.5f), "ValleyMainPlant"),
         new RandomizerWorldMapIcon(RandomizerWorldMapIconType.Plant, new Vector3(-814.6f, -265.7f), "ForlornPlant"),
         new RandomizerWorldMapIcon(RandomizerWorldMapIconType.Plant, new Vector3(-606.7f, -313.9f), "RightForlornPlant"),
+        new RandomizerWorldMapIcon(RandomizerWorldMapIconType.Plant, new Vector3(-1230.9f, -247.1f), "ForlornEscapePlant"),
         new RandomizerWorldMapIcon(RandomizerWorldMapIconType.Plant, new Vector3(-629.3f, 249.6f), "LeftSorrowPlant"),
         new RandomizerWorldMapIcon(RandomizerWorldMapIconType.Plant, new Vector3(-477.1f, 586f), "SunstonePlant"),
         new RandomizerWorldMapIcon(RandomizerWorldMapIconType.Plant, new Vector3(318.5f, 245.6f), "HoruR3Plant"),
