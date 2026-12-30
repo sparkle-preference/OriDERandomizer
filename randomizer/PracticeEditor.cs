@@ -51,6 +51,8 @@ public static class PracticeEditor {
 
         public bool CanRedo => _index < _stack.Count - 1;
 
+        private int CurrentHash => _index < 0 ? _initialHash : _stack[_index].Hash;
+
         public void UpdateState() {
             var hash = ComputeHash();
 
@@ -60,7 +62,7 @@ public static class PracticeEditor {
                 _stack.RemoveRange(_index, _stack.Count - _index);
                 _stack.Add(_pendingAction);
                 _pendingAction = null;
-            } else if (hash == (_index < 0 ? _initialHash : _stack[_index].Hash)) {
+            } else if (hash == CurrentHash) {
                 // do nothing in case the same state appears multiple times in history
             } else if (_stack.FindLastIndex(item => item.Hash == hash) is var idx and >= 0) {
                 _index = idx;
@@ -90,12 +92,20 @@ public static class PracticeEditor {
             }
         }
 
+        private void VerifyState() {
+            var hash = ComputeHash();
+
+            if (hash != CurrentHash) {
+                Randomizer.LogError("BUG: Unexpected undo state");
+                UpdateState();
+            }
+        }
+
         public void ClearPending() {
             if (_pendingAction != null) {
-                Randomizer.log("BUG: A pending action was cleared");
+                Randomizer.LogError("BUG: A pending action was cleared");
+                _pendingAction = null;
             }
-
-            _pendingAction = null;
         }
 
         public void PutPending(UndoItem item) {
@@ -103,6 +113,7 @@ public static class PracticeEditor {
         }
 
         public bool Undo([CanBeNull] out string target, out int boxIndex, [CanBeNull] out string boxLine) {
+            VerifyState();
             if (!CanUndo()) {
                 target = null;
                 boxIndex = 0;
@@ -119,6 +130,7 @@ public static class PracticeEditor {
         }
 
         public bool Redo([CanBeNull] out string target, out int boxIndex, [CanBeNull] out string boxLine) {
+            VerifyState();
             if (!CanRedo()) {
                 target = null;
                 boxIndex = 0;
@@ -556,9 +568,6 @@ public static class PracticeEditor {
         if (!Seed && PracticeController.Current != PracticeController.Phase.Editing) {
             return;
         }
-
-        // Does nothing, hopefully
-        undoState.UpdateState();
 
         // Core.Input *must* be used from FixedUpdate, while Input *must* be used from Update,
         // otherwise edges (pressed/released this frame) don't always work.
@@ -1761,8 +1770,7 @@ public static class PracticeEditor {
         var boxes = BoxesOf(target);
         if (line == null) {
             boxes[index] = Buried();
-        }
-        else if (index < boxes.Count) {
+        } else if (index < boxes.Count) {
             boxes[index] = RandomizerBox.Parse(line);
         } else {
             boxes.Add(RandomizerBox.Parse(line));
