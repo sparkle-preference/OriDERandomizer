@@ -87,6 +87,9 @@ static class BoxEditorGlue {
         PracticeController.Reparse();
     }
 
+    // the page renames the open segment's folder
+    public static void Rename(string name) { PracticeController.File.MovedTo(name); }
+
     public static void Undo() { Call("Undo"); }
 
     public static void Redo() { Call("Redo"); }

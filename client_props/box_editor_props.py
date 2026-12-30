@@ -63,7 +63,6 @@ class Undo(unittest.TestCase):
             B.call("BoxEditorGlue." + key)
             self.assertEqual(self.lines(), other, key)
 
-    @unittest.expectedFailure
     def test_undo_leaves_another_segment_alone(self):
         for count in (1, 2, 3):
             B.call("BoxEditorGlue.Launch")
@@ -72,14 +71,12 @@ class Undo(unittest.TestCase):
             B.call("BoxEditorGlue.Edit", count - 1, box(60))
             self.leaves_alone(shared + [box(80, "kill")])
 
-    @unittest.expectedFailure
     def test_undo_leaves_a_copy_of_the_segment_alone(self):
         B.call("BoxEditorGlue.Launch")
         self.open([box(0), box(10)])
         B.call("BoxEditorGlue.Edit", 0, box(20))
         self.leaves_alone([box(20), box(10)])
 
-    @unittest.expectedFailure
     def test_redo_leaves_another_empty_segment_alone(self):
         for drawn in (1, 2):
             B.call("BoxEditorGlue.Launch")
@@ -87,6 +84,14 @@ class Undo(unittest.TestCase):
             for i in range(drawn):
                 B.call("BoxEditorGlue.Draw", box(10 * i))
             self.leaves_alone([])
+
+    def test_a_rename_ends_the_undo_quietly(self):
+        B.call("BoxEditorGlue.Launch")
+        self.open([box(0), box(10)])
+        B.call("BoxEditorGlue.Edit", 0, box(20))
+        B.call("BoxEditorGlue.Rename", "renamed")
+        B.call("BoxEditorGlue.Undo")
+        self.assertEqual(self.lines(), [box(20), box(10)])
 
     def test_a_segment_opened_again_keeps_its_undo(self):
         B.call("BoxEditorGlue.Launch")
@@ -96,7 +101,6 @@ class Undo(unittest.TestCase):
         B.call("BoxEditorGlue.Undo")
         self.assertEqual(self.lines(), [box(0), box(10)])
 
-    @unittest.expectedFailure
     def test_undo_leaves_a_save_from_the_page_alone(self):
         for n in (0, 1):
             B.call("BoxEditorGlue.Launch")

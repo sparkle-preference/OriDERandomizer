@@ -153,7 +153,7 @@ public static class PracticeEditor {
                 hash = HashCode.Combine(hash, o);
             }
 
-            Hash(Seed);
+            Hash(Seed ? SeedBoxes.Current.Path : PracticeController.File.Path);
             var allTargets = Seed ? [] : PracticeController.File.Variants;
             allTargets.Add(null);
 
@@ -161,7 +161,7 @@ public static class PracticeEditor {
                 Hash(target);
                 var boxes = BoxesOf(target);
                 var last = boxes.FindLastIndex(b => !b.Deleted);
-                for (var i = 0; i < last; i++) {
+                for (var i = 0; i <= last; i++) {
                     Hash(boxes[i].Line);
                 }
             }

@@ -466,6 +466,8 @@ public class BfrpFile {
         if (folder != null) {
             folder.MovedTo(path);
         }
+
+        PracticeEditor.ForgetUndoIfRequired();
     }
 
     public void Save() {
