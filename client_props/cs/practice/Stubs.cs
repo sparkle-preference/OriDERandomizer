@@ -11,9 +11,15 @@ static class Randomizer {
 
     public static void log(string text) { Keep(Logged, text); }
 
+    public static void printInfo(string text, int frames) { }
+
+    public static void clearMessage() { }
+
+    public static void WarpTo(Vector3 at, int delay) { }
+
     public static bool HaveCoord(int coord) { return false; }
 
-    public static string SyncId = "";
+    public static string SyncId = "", SeedFilePath = "";
 
     public static StubInventory Inventory = new StubInventory();
 
@@ -54,6 +60,10 @@ static class RandomizerSwitch {
 }
 
 public class RandomizerBoxPrefab : MonoBehaviour {
+    public const float EdgeWidth = 0.25f, ColliderDepth = 100f;
+
+    public static Material GetMaterial(bool unlit, float depth) { return null; }
+
     public static RandomizerBoxPrefab Create(RandomizerBox box) { return null; }
 
     public void UpdateActive() { }

@@ -39,16 +39,22 @@ NEVER_GIVEN = set()
 GOOD_BFRP = b""
 
 
-def box_source():
-    """A copy of RandomizerBox.cs without its extension operator, which takes a newer C# than the .NET 8 SDK has."""
-    with open(os.path.join(CLIENT, "randomizer", "RandomizerBox.cs"), encoding="utf-8", newline="") as f:
+def older_source(name, *swaps):
+    """A copy of randomizer/<name> without its extension operators, which take a newer C# than the .NET 8 SDK has."""
+    with open(os.path.join(CLIENT, "randomizer", name), encoding="utf-8", newline="") as f:
         text = f.read()
-    if text.count("box.Color == DefaultColor") != 1:
-        raise BuildError("randomizer/RandomizerBox.cs: the color comparison moved; update box_source")
-    path = os.path.join(WORK, "RandomizerBox.cs")
+    for new, old in swaps:
+        if text.count(new) != 1:
+            raise BuildError("randomizer/%s: %r moved; update its older_source call" % (name, new))
+        text = text.replace(new, old)
+    path = os.path.join(WORK, name)
     with open(path, "w", encoding="utf-8", newline="") as f:
-        f.write(text.replace("box.Color == DefaultColor", "box.Color.Equals(DefaultColor)"))
+        f.write(text)
     return path
+
+
+def box_source():
+    return older_source("RandomizerBox.cs", ("box.Color == DefaultColor", "box.Color.Equals(DefaultColor)"))
 
 
 def setUpModule():
