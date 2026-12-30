@@ -4,6 +4,8 @@ import math
 import operator
 import os
 import re
+import stat
+import tempfile
 import unicodedata
 import unittest
 from decimal import Decimal
@@ -21,7 +23,8 @@ from test.js_bridge import call as js
 from test.strategies.wire import line_text, pieces, raw_multi, real_pickup, slashy_text
 from util import compose_multi_value, decompose_multi_value, normalize_multi_value
 
-SOURCES = ["randomizer/RandomizerAction.cs", "randomizer/RandomizerItems.cs", "randomizer/RandomizerInventory.cs"]
+SOURCES = ["randomizer/RandomizerAction.cs", "randomizer/RandomizerItems.cs", "randomizer/RandomizerInventory.cs",
+           "randomizer/RandomizerCustomNames.cs"]
 MULTI = ("MU", "RP")
 CULTURES = ["tr-TR", "fr-FR", "de-DE", "ar-SA"]
 B = None
@@ -1355,6 +1358,127 @@ class PickupNameFile(Quiet):
     def test_reading_a_names_file_never_throws(self, lines, code, id, count):
         self.assertEqual(outcome(B.call, "PickupsGlue.NameProblems", lines)[0], "ok")
         self.assertEqual(outcome(B.keep("PickupNameRules.Parse", lines, []).call, "For", code, id, count)[0], "ok")
+
+
+def released_names_files():
+    """What each wording of the instructions looked like as a new PickupNames.txt; a release that rewords them adds one."""
+    folder = os.path.join(HERE, "pickup_names")
+    out = {}
+    for name in sorted(os.listdir(folder)):
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            out[name[:-len(".txt")]] = f.read()
+    return out
+
+
+RELEASED = released_names_files()
+# lines a player might write: rules, notes, blanks, an example with its // off or reworded
+player_line = st.one_of(
+    st.sampled_from(["", "  ", "EX|1: Thanks, Torin", "// EX|1: Thanks, Bob", "SK|*:<style fontscale=1.5>{name}</>", "// my notes",
+                     "no colon here", " EV|3 : a | b", "// =====", "EN|527,-43: d\N{LATIN SMALL LETTER O WITH DIAERESIS}\N{LATIN SMALL LETTER O WITH DIAERESIS}r"]),
+    st.text(st.characters(exclude_characters="\r\n\N{REPLACEMENT CHARACTER}", exclude_categories=("Cs", "Zl", "Zp", "Cc")), max_size=12))
+
+
+class PickupNamesInstructions(Quiet):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "PickupNames.txt")
+        B.set("RandomizerCustomNames.PickupNamesFile", self.path)
+        self.divider = B.get("PickupNameRules.Divider")
+        self.new = self.load(None).decode("utf-8")
+        self.instructions = self.new.split(self.divider + "\n\n")[1]
+        self.ours = {l for t in [self.instructions, *RELEASED.values()] for l in t.split("\n") if l}
+
+    def load(self, data):
+        """The file's bytes once the game has read it; None starts without one."""
+        if os.path.exists(self.path):
+            os.remove(self.path)
+        if data is not None:
+            with open(self.path, "wb") as f:
+                f.write(data)
+        B.call("RandomizerCustomNames.ParsePickupNames")
+        with open(self.path, "rb") as f:
+            return f.read()
+
+    def players(self, text):
+        return [l for l in text.split("\n") if l.strip() and l.rstrip() not in self.ours and l != self.divider]
+
+    def test_a_released_file_nobody_edited_becomes_a_new_one(self):
+        self.assertIn("4.9.12", RELEASED)
+        for version, text in RELEASED.items():
+            self.assertEqual(self.load(text.encode()).decode(), self.new, version)
+            crlf = self.load(text.replace("\n", "\r\n").encode()).decode()
+            self.assertEqual(crlf, self.new.replace("\n", "\r\n"), version)
+
+    def test_examples_edited_in_place_move_above_the_line(self):
+        text = RELEASED["4.9.12"].replace("// EX|1: Thanks, Torin", "EX|1: One Entire Experience")
+        text = text.replace("// MS|1=5: A", "MS|1=5: A").replace("// EV|3: {name} |", "// EV|3: windy |")
+        above, below = self.load(text.encode()).decode().split(self.divider + "\n\n")
+        self.assertEqual(self.players(above)[1:], ["EX|1: One Entire Experience", "// EV|3: windy | #It Fucken Wimdy#",
+                                                   "MS|1=5: A suspicious number of mapstones"])
+        self.assertEqual(below, self.instructions)
+
+    @settings(max_examples=examples(300))
+    @given(st.data())
+    def test_everything_a_player_wrote_stays_in_order(self, data):
+        lines = data.draw(st.sampled_from([self.new, *RELEASED.values()])).split("\n")
+        for _ in range(data.draw(st.integers(0, 6))):
+            at = data.draw(st.integers(0, len(lines) - 1))
+            change = data.draw(st.sampled_from(["add", "add", "uncomment", "reword", "delete"]))
+            if change == "add":
+                lines[at:at] = data.draw(st.lists(player_line, min_size=1, max_size=4))
+            elif lines[at] == self.divider:
+                continue
+            elif change == "uncomment":
+                lines[at] = re.sub("^// ?", "", lines[at])
+            elif change == "reword":
+                lines[at] += data.draw(player_line)
+            else:
+                del lines[at:at + data.draw(st.integers(1, 10))]
+        text = "\n".join(lines)
+        newline = data.draw(st.sampled_from(["\n", "\r\n"]))
+        after = self.load(text.replace("\n", newline).encode("utf-8"))
+        got = after.decode("utf-8").replace("\r\n", "\n")
+        event("refreshed" if self.divider in got else "left alone")
+        intro = [] if self.divider in lines else self.players(self.new)
+        if any(l in self.ours for l in lines):
+            above, below = got.split(self.divider + "\n\n", 1)
+            self.assertEqual(below, self.instructions)
+            # above a divider nothing is touched, whoever wrote it
+            top = lines[:lines.index(self.divider)] if self.divider in lines else []
+            want = [l for l in top if l.strip()] + self.players("\n".join(lines[len(top):]))
+            self.assertEqual([l for l in above.split("\n") if l.strip()], intro + want)
+        else:
+            self.assertEqual(got, text)
+        rules = [l for l in lines if l.strip() and not l.strip().startswith("//")]
+        self.assertEqual([l for l in got.split("\n") if l.strip() and not l.strip().startswith("//")], rules)
+        self.assertEqual(self.load(after), after, "a second launch changes nothing")
+
+    def test_a_file_without_instructions_is_left_alone(self):
+        for text in ("", "SK|0: Bonk\n", "// just my notes\r\n\r\nSK|0: Bonk", self.divider + "\nSK|0: Bonk\n"):
+            self.assertEqual(self.load(text.encode()), text.encode())
+
+    def test_other_encodings_lose_nothing(self):
+        text = RELEASED["4.9.12"] + "SK|0: Bönk\n"
+        want = self.new.replace("\n\n" + self.divider, "\n\nSK|0: Bönk\n\n" + self.divider)
+        for encoding in ("utf-8", "utf-8-sig", "utf-16"):
+            self.assertEqual(self.load(text.encode(encoding)).decode(encoding), want, encoding)
+        self.assertEqual(self.load(text.encode("cp1252")), text.encode("cp1252"))
+
+    def test_a_file_that_cant_be_written_is_still_read(self):
+        text = RELEASED["4.9.12"].replace("// EX|1:", "EX|1:").encode()
+        with open(self.path, "wb") as f:
+            f.write(text)
+        os.chmod(self.path, stat.S_IREAD)
+        self.addCleanup(lambda: os.path.exists(self.path) and os.chmod(self.path, stat.S_IWRITE))
+        B.call("RandomizerCustomNames.ParsePickupNames")
+        with open(self.path, "rb") as f:
+            self.assertEqual(f.read(), text)
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ["PickupNames.txt"])
+        B.call("PickupsGlue.UseNames", True)
+        self.addCleanup(B.call, "PickupsGlue.UseNames", False)
+        self.assertEqual(B.call("RandomizerCustomNames.Rename", "EX", "1", 0, "1 Experience"), "Thanks, Torin")
 
 
 class Cultures(Quiet):

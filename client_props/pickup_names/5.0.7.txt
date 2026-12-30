@@ -1,0 +1,83 @@
+// Custom Pickup Names: used when Custom Pickup Names is on in the Rando options.
+// Lines in this file should have the following format:
+// KEYS: new_name1 | new_name2 | ...
+// A key is a comma-separated list of one or more of the following:
+//   -- CODE|ID    (A specific pickup, like EV|1 (clean water))
+//   -- CODE|LO-HI (A range of pickups with one code, like EX|1-9 (single-digit exp values))
+//   -- CODE|*     (Any pickup with a code, like EV|* (any world event))
+//   -- WarpTip    (Warping tips shown at both levels; WarpTipNewPlayer, WarpTipExperienced, WarpTipEncouraging for the rest)
+//   -- EN|X,Y     (A door, at its own coords: shows the name when you use it)
+// A KS, MS, HC, EC or RB key can end in =N or =LO-HI to match only when {count} is in that range,
+//   like MS|1=5 (when you now have 5 mapstones).
+// In a new_name, {id} is replaced with the pickup's id, {count} with how many you now have (if applicable),
+// and {name} with the original pickup's name (a WarpTip's tip, an EN key's door). Use \| to write a | inside a name.
+// *#@$ color wrapping and <style> tags both apply - see SH Format.txt for more info.
+
+// Rules are matched from most to least specific: an exact id match always wins, followed by
+//   the narrowest range wins if multiple match, and an * only if no exact or range matches.
+//   Among keys equally specific about the id, one with a count wins.
+// If you also have Randomized Experience Names enabled, any EX pickup not matched by a rule here
+// will be named from ExpNames.txt instead.
+
+// Some examples (remove the "// "s at the start of a line to try them out!)
+
+//   // Replace small exp values with joke names:
+// EX|1-25: {id} Misty revisits | {id} doorwarp attempts
+
+//   // Give proper thanks for the 1 Exp. (Overrides the earlier rule; ID is more specific than range)
+// EX|1: Thanks, Torin
+
+//   // Make skill names very big so you're sure to notice them
+// SK|*:<style fontscale=2.5 linescale=1>{name}</>
+
+//   // Replace "Wind Restored" with "It Fucken Wimdy", half the time (shoutouts to jmal116)
+// EV|3: {name} | #It Fucken Wimdy#
+
+//   // Let you know that you got a shard and how many of those you have, but not which one.
+// RB|17, RB|19, RB|21: A shard! You have {count}
+
+//   // Well, they're all stones, right?
+// KS|1, MS|1, EV|4: A stone | useful rock | Maybe it was the Sunstone this time
+
+//   // Only on the fifth mapstone you're holding
+// MS|1=5: A suspicious number of mapstones
+
+//   // Make the encouraging warping tips orange
+// WarpTipEncouraging: #{name}#
+
+// Pickup codes and ids (a key is CODE|ID, like SK|0 for Bash):
+//   HC|1 Health Cell, EC|1 Energy Cell, AC|1 Ability Cell, KS|1 Keystone, MS|1 Mapstone
+//   EX|<amount> Experience
+//   SK: 0 Bash, 2 Charge Flame, 3 Wall Jump, 4 Stomp, 5 Double Jump, 8 Charge Jump, 12 Climb, 14 Glide,
+//      15 Spirit Flame, 50 Dash, 51 Grenade
+//   EV: 0 Water Vein, 1 Clean Water, 2 Gumon Seal, 3 Wind Restored, 4 Sunstone, 5 Warmth Returned
+//   TP|<name> Teleporter: Glades, Grove, Swamp, Grotto, Ginso, Valley, Forlorn, Sorrow, Horu, Blackroot
+//   RB|<id> Bonus items, listed in RandomizerItemIDs.txt:
+//     https://github.com/sparkle-preference/OriDERandomizer/blob/master/RandomizerItemIDs.txt
+//   WT|<zone> World Tour relic: Glades, Grove, Grotto, Blackroot, Swamp, Ginso, Valley, Misty, Forlorn, Sorrow, Horu
+//   SH (messages), TW (warps) and AP (Archipelago items) have text ids: use CODE|*
+//   EN|<x>,<y> Door:
+//     EN|522,1 Ginso Inner Door
+//     EN|-717,-408 Forlorn Inner Door
+//     EN|68,169 Horu Inner Door
+//     EN|-24,369 L1 Inner Door
+//     EN|-13,301 L2 Inner Door
+//     EN|-28,244 L3 Inner Door
+//     EN|-12,188 L4 Inner Door
+//     EN|163,266 R2 Inner Door
+//     EN|171,218 R3 Inner Door
+//     EN|144,151 R4 Inner Door
+//     EN|-242,489 Horu Escape Inner Door
+//     EN|527,-43 Ginso Outer Door
+//     EN|-668,-246 Forlorn Outer Door
+//     EN|-78,2 Horu Outer Door
+//     EN|20,371 L1 Outer Door
+//     EN|13,293 L2 Outer Door
+//     EN|18,248 L3 Outer Door
+//     EN|14,191 L4 Outer Door
+//     EN|128,288 R2 Outer Door
+//     EN|126,245 R3 Outer Door
+//     EN|126,196 R4 Outer Door
+//     EN|18,100 Horu Escape Outer Door
+//     EN|125,382 R1 Outer Door
+//     EN|153,413 R1 Inner Door

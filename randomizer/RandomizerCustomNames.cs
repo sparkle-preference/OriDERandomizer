@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using Game;
 
 public static class RandomizerCustomNames {
@@ -94,13 +95,49 @@ public static class RandomizerCustomNames {
         + "//   // Make the encouraging warping tips orange\n"
         + "// WarpTipEncouraging: #{name}#";
 
+    // writes the file if there is none, else brings its instructions up to date
+    private static void RefreshPickupNames() {
+        var instructions = PickupNamesHelp + "\n\n" + RandomizerItems.IdReference() + "\n" + DoorReference() + "\n";
+        var exists = File.Exists(PickupNamesFile);
+        var text = instructions;
+        Encoding encoding = new UTF8Encoding(false);
+        if (exists) {
+            using (var reader = new StreamReader(PickupNamesFile, encoding, true)) {
+                text = reader.ReadToEnd();
+                encoding = reader.CurrentEncoding;
+            }
+
+            // not UTF-8, so writing it back would lose letters
+            if (text.IndexOf('\uFFFD') >= 0) {
+                return;
+            }
+        }
+
+        var fresh = PickupNameRules.Refresh(text, instructions);
+        if (!exists) {
+            File.WriteAllText(PickupNamesFile, fresh);
+        } else if (fresh != text) {
+            var temp = PickupNamesFile + ".tmp";
+            try {
+                File.WriteAllText(temp, fresh, encoding);
+                File.Replace(temp, PickupNamesFile, null);
+            } finally {
+                File.Delete(temp);
+            }
+
+            Randomizer.log(PickupNamesFile + ": instructions updated");
+        }
+    }
+
     public static void ParsePickupNames() {
         var problems = new List<string>();
         try {
-            if (!File.Exists(PickupNamesFile)) {
-                File.WriteAllText(PickupNamesFile, PickupNamesHelp + "\n\n" + RandomizerItems.IdReference() + "\n" + DoorReference() + "\n");
-            }
+            RefreshPickupNames();
+        } catch (Exception e) {
+            Randomizer.log(PickupNamesFile + ": could not update the instructions: " + e.Message);
+        }
 
+        try {
             pickupNames = PickupNameRules.Parse(File.ReadAllLines(PickupNamesFile), problems);
         } catch (Exception e) {
             pickupNames = null;

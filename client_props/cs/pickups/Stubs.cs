@@ -9,12 +9,23 @@ static class Randomizer {
     public static void LogError(string text) { Errors.Add(text); }
 
     public static void log(string text) { Logs.Add(text); }
+
+    public static void printInfo(string text, int frames) { }
+
+    public static string SeedMeta = "";
+
+    public static Dictionary<string, string> RelicZoneLookup;
 }
 
 static class RandomizerSettings {
     public class BoolSetting { public bool Value; }
 
     public static class Accessibility { public static BoolSetting TextCues = new BoolSetting(); }
+
+    public static class Customization {
+        public static BoolSetting CustomPickupNames = new BoolSetting();
+        public static bool RandomizedExpNames;
+    }
 }
 
 // must match RandomizerMW.cs and RandomizerBox.cs; pickups_props checks them against the source

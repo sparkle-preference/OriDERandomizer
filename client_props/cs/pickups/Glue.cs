@@ -70,6 +70,8 @@ static class PickupsGlue {
 
     public static void CountTick() { RandomizerInventory.CountTick(); }
 
+    public static void UseNames(bool on) { RandomizerSettings.Customization.CustomPickupNames.Value = on; }
+
     // the milliseconds the error cap sees; tests move it by hand
     public static int Clock;
 

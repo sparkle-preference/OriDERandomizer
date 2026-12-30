@@ -382,6 +382,54 @@ public class PickupNameRules {
 
     public int Count => keys.Count;
 
+    public const string Divider = "// ===== Your rules go above this line. The instructions below it update with the game. =====";
+
+    private const string Intro = "// Write your pickup name rules here, above the line. How to write them is explained below it.";
+
+    // instruction lines older versions wrote; one that's changed or dropped goes here, or it passes for the player's
+    private static readonly string[] Retired = {
+        "// and {name} with the original pickup's name. Use \\| to write a | inside a name.",
+        "//   WT (World Tour relics), SH (messages), TW (warps) and AP (Archipelago items) have text ids: use CODE|*",
+    };
+
+    /// <summary>PickupNames.txt with these instructions below the divider, and every line of the player's kept, in order, above it.</summary>
+    public static string Refresh(string text, string instructions) {
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var ours = new HashSet<string>(instructions.Split('\n').Concat(Retired).Where(l => l.Length > 0));
+        var divider = Array.IndexOf(lines, Divider);
+        // a player who took the instructions out doesn't get them back
+        if (!lines.Any(ours.Contains)) {
+            return text;
+        }
+
+        var kept = divider < 0 ? new List<string> { Intro, "" } : lines.Take(divider).ToList();
+        bool theirs = false, gap = false;
+        foreach (var line in lines.Skip(divider + 1)) {
+            if (line.Trim().Length == 0) {
+                gap = theirs;
+                continue;
+            }
+
+            theirs = !ours.Contains(line.TrimEnd());
+            if (theirs) {
+                if (gap) {
+                    kept.Add("");
+                }
+
+                kept.Add(line);
+            }
+
+            gap = false;
+        }
+
+        while (kept.Count > 0 && kept[kept.Count - 1].Trim().Length == 0) {
+            kept.RemoveAt(kept.Count - 1);
+        }
+
+        var fresh = string.Join("\n", kept.ToArray()) + "\n\n" + Divider + "\n\n" + instructions;
+        return text.Contains("\r\n") ? fresh.Replace("\n", "\r\n") : fresh;
+    }
+
     public static PickupNameRules Parse(IEnumerable<string> lines, List<string> problems) {
         var rules = new PickupNameRules();
         var number = 0;
@@ -407,7 +455,7 @@ public class PickupNameRules {
             foreach (var text in KeyTexts(line.Substring(0, colon))) {
                 var key = ParseKey(text.Trim(), names);
                 if (key == null) {
-                    problems.Add("line " + number + ": '" + text.Trim() + "' is not a key (the top of the file lists the kinds)");
+                    problems.Add("line " + number + ": '" + text.Trim() + "' is not a key (instructions in the file list the kinds)");
                 } else {
                     rules.keys.Add(key);
                 }

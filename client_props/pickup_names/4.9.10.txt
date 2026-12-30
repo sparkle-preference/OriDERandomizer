@@ -1,0 +1,35 @@
+// Custom Pickup Names: used when Custom Pickup Names is on in the Rando options.
+// Lines in this file should have the following format:
+// KEYS: new_name1 | new_name2 | ...
+// A key is a comma-separated list of one or more of the following:
+//   -- CODE|ID    (A specific pickup, like EV|1 (clean water))
+//   -- CODE|LO-HI (A range of pickups with one code, like EX|1-9 (single-digit exp values))
+//   -- CODE|*     (Any pickup with a code, like EV|* (any world event))
+// In a new_name, {id} is replaced with the pickup's id, {count} with how many you now have (if applicable),
+// and {name} with the original pickup's name. Use \| to write a | inside a name.
+// *#@$ color wrapping and <style> tags both apply - see SH Format.txt for more info.
+
+// Rules are matched from most to least specific: an exact id match always wins, followed by
+//   the narrowest range wins if multiple match, and an * only if no exact or range matches.
+// If you also have Randomized Experience Names enabled, any EX pickup not matched by a rule here
+// will be named from ExpNames.txt instead.
+
+// Some examples (remove the "// "s at the start of a line to try them out!)
+
+//   // Replace small exp values with joke names:
+// EX|1-25: {id} Misty revisits | {id} doorwarp attempts
+
+//   // Give proper thanks for the 1 Exp. (Overrides the earlier rule; ID is more specific than range)
+// EX|1: Thanks, Torin
+
+//   // Make skill names very big so you're sure to notice them
+// SK|*:<style fontscale=2.5 linescale=1>{name}</>
+
+//   // Replace "Wind Restored" with "It Fucken Wimdy", half the time (shoutouts to jmal116)
+// EV|3: {name} | #It Fucken Wimdy#
+
+//   // Let you know that you got a shard and how many of those you have, but not which one.
+// RB|17, RB|19, RB|21: A shard! You have {count}
+
+//   // Well, they're all stones, right?
+// KS|1, MS|1, EV|4: A stone | useful rock | Maybe it was the Sunstone this time
