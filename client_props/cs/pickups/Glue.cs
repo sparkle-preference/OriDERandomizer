@@ -26,6 +26,8 @@ static class PickupsGlue {
         RandomizerInventory.Now = () => Clock;
         Pos = null;
         RandomizerInventory.OriPosition = () => Pos;
+        Mouse = null;
+        RandomizerInventory.MousePosition = () => Mouse;
         RandomizerInventory.Held = action => false;
     }
 
@@ -33,6 +35,11 @@ static class PickupsGlue {
     public static UnityEngine.Vector2? Pos;
 
     public static void Ori(float x, float y) { Pos = new UnityEngine.Vector2(x, y); }
+
+    // the same for {mpos.x} and {mpos.y} and the mouse; null is no camera
+    public static UnityEngine.Vector2? Mouse;
+
+    public static void PointAt(float x, float y) { Mouse = new UnityEngine.Vector2(x, y); }
 
     // box offsets as [box, x, y] triples, and seeding them
     public static List<int[]> Offsets() {

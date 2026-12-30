@@ -194,11 +194,12 @@ def box_read(draw):
 
 @st.composite
 def special_read(draw):
-    """{T}, {Pos.x}, {Pos.y} or an action like {[Jump]}, any case on every letter, now and then misspelled."""
+    """{T}, {Pos.x}, {mpos.x} or an action like {[Jump]}, any case on every letter, now and then misspelled."""
     action = st.sampled_from(ACTIONS + ["Jumps", "Spirit Flame", "B", "Ba", "Bash1", "Dash.x", ""]).flatmap(
         lambda a: word_case.map(lambda c: c(a)))
     name = draw(st.one_of(
-        st.sampled_from(["T", "t", "Pos.x", "Pos.y", "pos.X", "POS.y", "pOs.Y", "Pos.z", "Pos", "T1", "Pos. x"]),
+        st.sampled_from(["T", "t", "Pos.x", "Pos.y", "pos.X", "POS.y", "pOs.Y", "Pos.z", "Pos", "T1", "Pos. x",
+                         "mpos.x", "mpos.y", "MPos.X", "mPOS.y", "mpos.z", "mpos", "mmpos.x", "m pos.x"]),
         action.flatmap(lambda a: st.sampled_from(["[%s]", "[%s]", "[ %s ]", "%s", "[%s", "%s]", "[[%s]]"]).map(lambda f: f % a))))
     return draw(pad) + "{" + draw(pad) + name + draw(pad) + "}" + draw(pad)
 
@@ -294,7 +295,7 @@ box_rotations = st.dictionaries(st.integers(0, 7), st.one_of(st.integers(1, 3599
 fixed_boxes = st.lists(st.booleans(), max_size=8)
 # Ori's position in hundredths, or None for no Ori; seven digits at most, which C#'s float-to-decimal keeps
 hundredths = st.one_of(st.sampled_from([0, 1, -1, 5, -5, 50, -50, 9999999, -9999999]), st.integers(-9999999, 9999999))
-ori_at = st.one_of(st.none(), st.tuples(hundredths, hundredths))
+ori_at = mouse_at = st.one_of(st.none(), st.tuples(hundredths, hundredths))
 
 
 @st.composite
@@ -375,7 +376,8 @@ slot_message = st.lists(st.one_of(
     st.text(st.sampled_from("ab {}-0123456789\N{ARABIC-INDIC DIGIT ZERO}\N{ARABIC-INDIC DIGIT THREE}"
                             "\N{DEVANAGARI DIGIT ZERO}\N{FULLWIDTH DIGIT ONE}"), max_size=6),
     st.builds("{{{}}}".format, slot_id),
-    st.sampled_from(["{T}", "{t}", "{ T}", "{Pos.x}", "{pOs.Y}", "{POS.X}", "{Pos.z}", "{Pos}", "{[Jump]}", "{[BASH]}", "{[dash]}",
+    st.sampled_from(["{T}", "{t}", "{ T}", "{Pos.x}", "{pOs.Y}", "{POS.X}", "{Pos.z}", "{Pos}", "{mpos.x}", "{MPos.Y}", "{mpos.z}",
+                     "{mmpos.x}", "{[Jump]}", "{[BASH]}", "{[dash]}",
                      "{[gReNaDe]}", "{[ Jump]}", "{[Jumps]}", "{Jump}", "{Bash1}", "{[]}", "{[Jump}"]),
     st.builds("{{{}{}{}}}".format, st.sampled_from("Bbx"), st.one_of(st.integers(-1, 7), st.just("\N{ARABIC-INDIC DIGIT THREE}")),
               st.sampled_from(["", ".x", ".Y", ".z", ".xi", ".YI", ".r", ".R", ".ri"])),

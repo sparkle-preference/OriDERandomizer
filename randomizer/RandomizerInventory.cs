@@ -571,9 +571,9 @@ public class RandomizerInventory : SaveSerialize {
         }
     }
 
-    // [+|-] a number with up to eight decimals, {n}, a box read, {T}, {Pos.x}, {Pos.y}, {[Jump]} and the like, sin(math) or cos(math)
+    // [+|-] a number with up to eight decimals, {n}, a box read, {T}, {Pos.x}, {mpos.x}, {[Jump]} and the like, sin(math) or cos(math)
     private sealed class Atom {
-        // 'n' a number, 's' a slot, a box read's BoxPart, 't' the tick count, 'o' Ori's position (id 0 x, 1 y),
+        // 'n' a number, 's' a slot, a box read's BoxPart, 't' the tick count, 'o' Ori's position and 'm' the mouse's (id 0 x, 1 y),
         // 'a' whether Actions[id] is held, 'f' sin or cos of inner
         private char kind = 'n';
         private bool minus;
@@ -695,9 +695,9 @@ public class RandomizerInventory : SaveSerialize {
                 return;
             }
 
-            if (inner.Length == 5 && Is(inner.Substring(0, 4), "Pos.") && (inner[4] is 'x' or 'X' or 'y' or 'Y')) {
-                kind = 'o';
-                id = inner[4] is 'x' or 'X' ? 0 : 1;
+            if (PositionRead(inner, out var whose, out var axis)) {
+                kind = whose;
+                id = axis;
                 return;
             }
 
@@ -730,7 +730,7 @@ public class RandomizerInventory : SaveSerialize {
                 return;
             }
 
-            throw r.Fail("expected {slot}, {Bn}, {Bn.x}, {Bn.y}, {Bn.xi}, {Bn.yi}, {Bn.r}, {T}, {Pos.x}, {Pos.y} or an action like {[Jump]}");
+            throw r.Fail("expected {slot}, {Bn}, {Bn.x}, {Bn.y}, {Bn.xi}, {Bn.yi}, {Bn.r}, {T}, {Pos.x}, {Pos.y}, {mpos.x}, {mpos.y} or an action like {[Jump]}");
         }
 
         public bool Eval(out decimal value, out string problem) {
@@ -752,7 +752,7 @@ public class RandomizerInventory : SaveSerialize {
                     'n' => number,
                     's' => Read(id),
                     't' => Read(TickSlot),
-                    'o' => ReadOri(id),
+                    'o' or 'm' => ReadPosition(kind, id),
                     'a' => Held(id) ? 1 : 0,
                     _ => ReadBox(id, kind),
                 };
@@ -765,15 +765,35 @@ public class RandomizerInventory : SaveSerialize {
 
     public static Func<Vector2?> OriPosition = () => Characters.Sein ? (Vector2?)Characters.Sein.Position : null;
 
-    // {Pos.x} and {Pos.y}: Ori's position, rounded to hundredths like a box's middle
-    public static decimal ReadOri(int part) {
-        var at = OriPosition();
+    // the spot in the world under the mouse
+    public static Func<Vector2?> MousePosition = () => {
+        var camera = UI.Cameras.Current ? UI.Cameras.Current.Camera : null;
+        if (!camera) {
+            return null;
+        }
+
+        var cursor = Core.Input.CursorPosition;
+        return camera.ViewportToWorldPoint(new Vector3(cursor.x, cursor.y, -camera.transform.position.z));
+    };
+
+    // {Pos.x} is Ori's position ('o') and {mpos.x} the mouse's ('m'); axis is 0 for x and 1 for y
+    private static bool PositionRead(string name, out char whose, out int axis) {
+        whose = name.StartsWith("Pos.", StringComparison.OrdinalIgnoreCase) ? 'o' : name.StartsWith("mpos.", StringComparison.OrdinalIgnoreCase) ? 'm' : '\0';
+        var part = name.Substring(name.IndexOf('.') + 1);
+        axis = Is(part, "y") ? 1 : 0;
+        return whose != '\0' && (axis == 1 || Is(part, "x"));
+    }
+
+    // rounded to hundredths like a box's middle
+    private static decimal ReadPosition(char whose, int axis) {
+        var at = whose == 'o' ? OriPosition() : MousePosition();
         if (at == null) {
-            Complain("{Pos}", "{Pos." + (part == 0 ? "x" : "y") + "}: Ori isn't in the world");
+            var name = whose == 'o' ? "Pos" : "mpos";
+            Complain("{" + name + "}", "{" + name + (axis == 0 ? ".x" : ".y") + "}: " + (whose == 'o' ? "Ori isn't in the world" : "there's no camera yet"));
             return 0;
         }
 
-        return Math.Round((decimal)(part == 0 ? at.Value.x : at.Value.y), 2, MidpointRounding.AwayFromZero);
+        return Math.Round((decimal)(axis == 0 ? at.Value.x : at.Value.y), 2, MidpointRounding.AwayFromZero);
     }
 
     // the part after a box read's dot: 'x', 'y', 'i' for xi, 'j' for yi, 'r', or '\0' for none of them
@@ -957,11 +977,11 @@ public class RandomizerInventory : SaveSerialize {
 
     private const string Operators = "+-*/%";
 
-    private static readonly Regex SlotRef = new Regex(@"\{(-?\d+|[Bb]\d+(?:\.(?:[XxYy][Ii]?|[Rr]))?|[Tt]|[Pp][Oo][Ss]\.[XxYy]|\[(?:"
+    private static readonly Regex SlotRef = new Regex(@"\{(-?\d+|[Bb]\d+(?:\.(?:[XxYy][Ii]?|[Rr]))?|[Tt]|[Mm]?[Pp][Oo][Ss]\.[XxYy]|\[(?:"
         + string.Join("|", Actions.Select(a => string.Concat(a.Select(c => "[" + char.ToUpperInvariant(c) + char.ToLowerInvariant(c) + "]")))) + @")\]"
         + @"|[Bb][^{}]*\{[^{}]*\}(?:[^{}]|\{[^{}]*\})*)\}");
 
-    // {n} in a message is whatever slot n holds, {Bn} and {Bn.x} what box n reads, {T}, {Pos.x} and {[Jump]} the same as in math
+    // {n} in a message is whatever slot n holds, {Bn} and {Bn.x} what box n reads, {T}, {Pos.x}, {mpos.x} and {[Jump]} the same as in math
     public static string ResolveSlots(string text) {
         if (text == null || text.IndexOf('{') < 0) {
             return text;
@@ -986,8 +1006,8 @@ public class RandomizerInventory : SaveSerialize {
                 return Read(TickSlot).ToString();
             }
 
-            if (name.Length == 5 && name[0] is 'P' or 'p') {
-                return Show(ReadOri(name[4] is 'x' or 'X' ? 0 : 1));
+            if (PositionRead(name, out var whose, out var axis)) {
+                return Show(ReadPosition(whose, axis));
             }
 
             if (name[0] == '[') {

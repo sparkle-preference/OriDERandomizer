@@ -14,7 +14,7 @@ from client_props.base import CLIENT, HERE, examples
 from client_props.cs_bridge import outcome, slice_bridge
 from client_props.strategies.pickups import (BROKEN_RULES, INT_MAX, INT_MIN, EDGE_SLOTS, EDGE_VALUES, any_code, any_id,
                                              ACTIONS, bm_stmt, box_offsets, box_rotations, boxes, br_stmt, many_boxes, fixed_boxes, held_actions, degrees, eight_places, emitted, hundredths, inventory,
-                                             legacy_value_expr, mw_line, name_query, name_rules, ori_at, ri_stmt, slot_id,
+                                             legacy_value_expr, mouse_at, mw_line, name_query, name_rules, ori_at, ri_stmt, slot_id,
                                              slot_message, value_expr)
 from pickups import Event, MultiworldItem, Pickup, Skill, Teleporter, Upgrade
 from test.js_bridge import call as js
@@ -384,13 +384,13 @@ def action_index(name):
 
 
 def _read_atom(inner):
-    """("s", slot) for {n}, ("t", None) for {T}, ("o", 0 or 1) for {Pos.x} or {Pos.y}, ("a", action) for {[Jump]} and
+    """("s", slot) for {n}, ("t", None) for {T}, ("o", 0 or 1) for {Pos.x} or {Pos.y}, "m" for {mpos.x}, ("a", action) for {[Jump]} and
     the like; ("b", box) for {Bn}, or BOX_PARTS's kind and the box for a read with a dot. A box whose number holds a
     read of its own is that math, parsed."""
     if inner in ("T", "t"):
         return "t", None
-    if len(inner) == 5 and inner[:4].upper() == "POS." and inner[4] in "xXyY":
-        return "o", int(inner[4] in "yY")
+    if inner[:-1].upper() in ("POS.", "MPOS.") and inner[-1] in "xXyY":
+        return ("m" if inner[0] in "mM" else "o"), int(inner[-1] in "yY")
     if len(inner) > 1 and inner[0] == "[" and inner[-1] == "]":
         if action_index(cs_trim(inner[1:-1])) is None:
             raise Refused
@@ -605,12 +605,12 @@ class Model:
     """RI Format.txt and the comments in RandomizerInventory, as Python: one instance per expression.
 
     Numbers are exact integers in units of 1e-8; boxes are (x, y, deleted, off), middles in hundredths; offsets
-    are each moved box's (x, y) in hundredths; ori is Ori's (x, y) in hundredths, or None for no Ori; rotations
+    are each moved box's (x, y) in hundredths; ori and mouse are (x, y) in hundredths, or None for no Ori or camera; rotations
     are each turned box's turn in hundredths of a degree; fixed holds the goal and unsafe boxes; held the actions held."""
 
-    def __init__(self, inv, boxes=(), offsets=None, ori=None, rotations=None, fixed=(), held=()):
+    def __init__(self, inv, boxes=(), offsets=None, ori=None, rotations=None, fixed=(), held=(), mouse=None):
         self.inv, self.errors, self.logs, self.masks, self.moves = dict(inv), 0, 0, [], []
-        self.boxes, self.offsets, self.ori = list(boxes), dict(offsets or {}), ori
+        self.boxes, self.offsets, self.ori, self.mouse = list(boxes), dict(offsets or {}), ori, mouse
         self.rotations, self.fixed, self.held = dict(rotations or {}), set(fixed), set(held)
         self.now, self.complained = 0, {}
 
@@ -670,11 +670,12 @@ class Model:
             x, y, gone, off = self.boxes[n]
             self.boxes[n] = (x, y, gone, not off if eq < 0 else on <= 0)
 
-    def read_ori(self, part):
-        if self.ori is None:
-            self.complain("{Pos}")
+    def read_position(self, kind, part):
+        at = self.ori if kind == "o" else self.mouse
+        if at is None:
+            self.complain("{Pos}" if kind == "o" else "{mpos}")
             return 0
-        return self.ori[part] * HUNDREDTH
+        return at[part] * HUNDREDTH
 
     def read(self, slot):
         if slot < 0:
@@ -709,7 +710,7 @@ class Model:
                 return None
             v = self.read_box(box, kind)
         else:
-            v = self.read_ori(n) if kind == "o" else (UNIT if n in self.held else 0) if kind == "a" else self.read_box(n, kind)
+            v = self.read_position(kind, n) if kind in "om" else (UNIT if n in self.held else 0) if kind == "a" else self.read_box(n, kind)
         return -v if minus else v
 
     def sum(self, s):
@@ -859,8 +860,8 @@ class Model:
                 return show((v or 0) // HUNDREDTH)
             if name in ("T", "t"):
                 return str(self.read(TICK_SLOT))
-            if len(name) == 5 and name[0] in "Pp":
-                return show(self.read_ori(int(name[4] in "yY")) // HUNDREDTH)
+            if name[0] in "PpMm":
+                return show(self.read_position("m" if name[0] in "Mm" else "o", int(name[-1] in "yY")) // HUNDREDTH)
             if name[0] == "[":
                 return "1" if action_index(name[1:-1]) in self.held else "0"
             if name[0] in "Bb":
@@ -876,7 +877,7 @@ class Model:
                 return "0"
             return str(self.read(slot))
         actions = "|".join("".join("[%s%s]" % (c.upper(), c.lower()) for c in a) for a in ACTIONS)
-        return re.sub(r"\{(-?\d+|[Bb]\d+(?:\.(?:[XxYy][Ii]?|[Rr]))?|[Tt]|[Pp][Oo][Ss]\.[XxYy]|\[(?:" + actions
+        return re.sub(r"\{(-?\d+|[Bb]\d+(?:\.(?:[XxYy][Ii]?|[Rr]))?|[Tt]|[Mm]?[Pp][Oo][Ss]\.[XxYy]|\[(?:" + actions
                       + r")\]|[Bb][^{}]*\{[^{}]*\}(?:[^{}]|\{[^{}]*\})*)\}", one, text)
 
 
@@ -884,7 +885,7 @@ def errors():
     return len(B.get("Randomizer.Errors"))
 
 
-def reset(inv, bxs=(), moved=None, at=None, turned=None, fixed=(), held=()):
+def reset(inv, bxs=(), moved=None, at=None, turned=None, fixed=(), held=(), mouse=None):
     B.call("PickupsGlue.Reset", inv)
     if bxs:
         B.call("PickupsGlue.Boxes", *([b[i] for b in bxs] for i in range(4)))
@@ -892,6 +893,8 @@ def reset(inv, bxs=(), moved=None, at=None, turned=None, fixed=(), held=()):
         B.call("PickupsGlue.SetOffsets", list(moved), [x for x, _ in moved.values()], [y for _, y in moved.values()])
     if at is not None:
         B.call("PickupsGlue.Ori", at[0] / 100, at[1] / 100)
+    if mouse is not None:
+        B.call("PickupsGlue.PointAt", mouse[0] / 100, mouse[1] / 100)
     if turned:
         B.call("PickupsGlue.SetRotations", list(turned), list(turned.values()))
     if fixed:
@@ -1031,10 +1034,11 @@ class SlotExpressions(Quiet):
         self.assertEqual((ok, Decimal(value) * UNIT), ("ok", Model({}).number(text)), text)
 
     @settings(max_examples=examples(300))
-    @given(hundredths, hundredths)
-    def test_pos_reads_to_the_hundredth(self, x, y):
-        reset({}, at=(x, y))
-        self.assertEqual([Decimal(B.call("PickupsGlue.Evaluate", t)[1]) * 100 for t in ("{Pos.x}", "{Pos.y}")], [x, y])
+    @given(hundredths, hundredths, hundredths, hundredths)
+    def test_pos_and_mpos_read_to_the_hundredth(self, x, y, mx, my):
+        reset({}, at=(x, y), mouse=(mx, my))
+        reads = ("{Pos.x}", "{Pos.y}", "{mpos.x}", "{mpos.y}")
+        self.assertEqual([Decimal(B.call("PickupsGlue.Evaluate", t)[1]) * 100 for t in reads], [x, y, mx, my])
 
     def test_the_tick_count_reads_as_T(self):
         reset({})
@@ -1058,6 +1062,19 @@ class SlotExpressions(Quiet):
             ok, value, _ = B.call("PickupsGlue.Evaluate", text)
             self.assertEqual((ok, Decimal(value)), ("ok", Decimal(want)), text)
         self.assertEqual(B.call("RandomizerInventory.ResolveSlots", "at {Pos.x},{POS.Y}"), "at 12.34,-5.5")
+        self.assertEqual(errors(), 0)
+
+    def test_mpos_reads_where_the_mouse_is(self):
+        reset({}, at=(700, 800))
+        for text, want in [("{mpos.x}", 0), ("{MPos.Y}+1", 1), ("{MPOS.X}*{mpos.y}", 0)]:
+            self.assertEqual(B.call("RandomizerInventory.ParseValue", text), (True, [want]), text)
+        self.assertEqual(B.call("RandomizerInventory.ResolveSlots", "at {mpos.x},{mpos.y}"), "at 0,0")
+        self.assertEqual(errors(), 1, "every read without a camera complains under one key")
+        reset({}, at=(700, 800), mouse=(1234, -550))
+        for text, want in [("{mpos.x}", "12.34"), ("{mPOS.y}", "-5.5"), ("{mpos.x}-{Pos.x}", "5.34")]:
+            ok, value, _ = B.call("PickupsGlue.Evaluate", text)
+            self.assertEqual((ok, Decimal(value)), ("ok", Decimal(want)), text)
+        self.assertEqual(B.call("RandomizerInventory.ResolveSlots", "at {mpos.x},{MPOS.Y}"), "at 12.34,-5.5")
         self.assertEqual(errors(), 0)
 
     def test_a_value_with_sin_or_cos_rounds_into_a_slot_silently(self):
@@ -1255,13 +1272,13 @@ class SlotExpressions(Quiet):
         self.assertEqual(B.call("RandomizerInventory.ParseValue", text), (True, [old]))
 
     @settings(max_examples=examples(600))
-    @given(ri_stmt(), inventory, ori_at)
-    def test_a_slot_write_matches_the_format(self, text, inv, at):
+    @given(ri_stmt(), inventory, ori_at, mouse_at)
+    def test_a_slot_write_matches_the_format(self, text, inv, at, mouse):
         if the_extra_items_counter(statement_slot(text)):
             event("masked: the extra items counter")
             return
-        reset(inv, at=at)
-        model = Model(inv, ori=at)
+        reset(inv, at=at, mouse=mouse)
+        model = Model(inv, ori=at, mouse=mouse)
         model.apply(text)
         event("refused" if model.errors else "written")
         B.call("RandomizerInventory.Apply", text)
@@ -1283,10 +1300,10 @@ class SlotExpressions(Quiet):
         self.assertEqual(errors(), model.errors)
 
     @settings(max_examples=examples(400))
-    @given(slot_message, inventory, boxes, box_offsets, ori_at, box_rotations, held_actions)
-    def test_a_message_reads_the_slots_it_names(self, text, inv, bxs, moved, at, turned, held):
-        reset(inv, bxs, moved, at, turned, held=held)
-        model = Model(inv, bxs, moved, at, turned, held=held)
+    @given(slot_message, inventory, boxes, box_offsets, ori_at, box_rotations, held_actions, mouse_at)
+    def test_a_message_reads_the_slots_it_names(self, text, inv, bxs, moved, at, turned, held, mouse):
+        reset(inv, bxs, moved, at, turned, held=held, mouse=mouse)
+        model = Model(inv, bxs, moved, at, turned, held=held, mouse=mouse)
         self.assertEqual(B.call("RandomizerInventory.ResolveSlots", text), model.resolve(text))
         self.assertEqual(errors(), model.errors)
         self.assertEqual(len(B.get("Randomizer.Logs")), model.logs)

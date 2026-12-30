@@ -8,7 +8,9 @@ survives a death. RI and BM take the same {n} on the right of an =.
 - "You have found {8000} of them." -> "You have found 3 of them."
 
 {T} counts the game's ticks on this save, 60 a second, and a death sets it back like a
-slot. {Pos.x} and {Pos.y} read Ori's position. Both work anywhere {n} does.
+slot. {Pos.x} and {Pos.y} read Ori's position, and {mpos.x} and {mpos.y} the spot in the world
+the mouse is over. They all work anywhere {n} does.
+- BR|0={mpos.x},{mpos.y} -> box 0 becomes centered on the mouse
 
 {[Jump]} reads 1 while Jump is held and 0 otherwise. The same goes for {[SpiritFlame]}, {[Bash]},
 {[SoulFlame]}, {[ChargeJump]}, {[Glide]}, {[Grab]}, {[Dash]}, {[Grenade]}, {[Left]}, {[Right]}, {[Up]}
